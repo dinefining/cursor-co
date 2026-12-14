@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cursor &amp; Co.</title>
+<meta name="description" content="A little line of ink people that follows your cursor, or your finger. A Maybe Machine by Ravi Popat.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cursor &amp; Co.">
+<meta property="og:description" content="A little line of ink people that follows your cursor, or your finger. A Maybe Machine by Ravi Popat.">
+<meta property="og:url" content="https://dinefining.github.io/cursor-co/">
+<meta property="og:image" content="https://dinefining.github.io/cursor-co/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* ---------- the system ----------
+   One ink, one paper, two greys made from them. One spacing scale (4, 8, 12, 16, 24). Two kinds of type:
+   labels (small caps-height mono, spaced out) for everything you click or read at a glance, and body for sentences.
+   Every line is a 1px hairline: ink for things you use, rule for things that only separate. */
+:root { --paper: #ffffff; --ink: #1a1817; --font: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --mute: color-mix(in srgb, var(--ink) 50%, var(--paper)); --rule: color-mix(in srgb, var(--ink) 14%, var(--paper));
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --row: 24px; --edge: 14px; --w: 280px; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--paper); color: var(--ink); font: 500 9.5px/1.6 var(--font); letter-spacing: .12em; text-transform: uppercase; overflow: hidden; }
+button { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; cursor: pointer; }
+.body { font-weight: 400; font-size: 10.5px; line-height: 1.6; letter-spacing: .03em; text-transform: none; }
+.mute { color: var(--mute); }
+hr { border: 0; border-top: 1px solid var(--rule); margin: var(--s3) 0; }
+
+/* ---------- ink ----------
+   The menu is printed with the same dry pen as the people: edges that wobble a touch, and specks where the ink skipped */
+.corner svg, .head, .foot, .page > :not(.viewer), .viewer .arrow, .about > *, .ink::before { filter: url(#dry); }
+/* The preview is left out: it draws its own boiling ink, and some browsers won't repaint a canvas inside a filter */
+
+/* ---------- the two buttons, bottom left ---------- */
+.corner { position: fixed; z-index: 2147483600; left: var(--edge); bottom: var(--edge); display: flex; gap: var(--s1); }
+.corner button { width: 30px; height: 30px; color: var(--ink); opacity: .45; transition: opacity .2s; }
+.corner button:hover, .corner button[aria-expanded=true] { opacity: 1; }
+.corner svg { display: block; width: 100%; height: 100%; }
+
+/* ---------- popovers ----------
+   Settings and info open from the same spot, the same size and shape, and sit above the people while they're open */
+.pop { position: fixed; z-index: 2147483600; left: var(--edge); bottom: calc(var(--edge) + 30px + var(--s2)); width: var(--w); max-height: calc(100vh - 70px); display: flex; background: var(--paper);
+  opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .18s, transform .18s; }
+.pop.open { opacity: 1; transform: none; pointer-events: auto; }
+.pop .ink { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.pop .ink::before { content: ''; position: absolute; inset: 0; border: 1px solid var(--ink); pointer-events: none; }
+.head { display: flex; gap: var(--s4); padding: var(--s3) var(--s4) 0; }
+.head button, .head span { padding-bottom: 3px; border-bottom: 1px solid transparent; }
+.head button { color: var(--mute); }
+.head button.on, .head span { color: var(--ink); border-bottom-color: var(--ink); }
+/* The settings' tabs sit along the bottom, by the button that opened them: the menu grows and shrinks upwards, so they never move */
+.tabs.bottom { padding: var(--s3) var(--s4); border-top: 1px solid var(--rule); }
+.pages { overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); }
+.page { display: none; }
+.page.on { display: block; }
+.foot { padding: var(--s4); border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: var(--s3); }
+.foot p { margin: 0; }
+.foot a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.foot a:hover { color: var(--ink); }
+
+/* ---------- rows ----------
+   Every control sits on a row of the same height: a label column, the control, and a readout */
+.row { display: grid; grid-template-columns: 82px 1fr 40px; align-items: center; gap: var(--s2); min-height: var(--row); }
+.row.two { grid-template-columns: 82px 1fr; }
+.row output { text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; }
+.row label { cursor: pointer; }
+.checks { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: var(--s2); }
+.checks.duo { grid-template-columns: 1fr 1fr; }
+.checks label { display: flex; gap: var(--s2); align-items: center; min-height: var(--row); cursor: pointer; }
+/* Hairline sliders: a thin track and a small dot, nothing sticking out */
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; margin: 0; height: 14px; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
+input[type=range]::-moz-range-track { height: 1px; background: var(--ink); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 7px; height: 7px; margin-top: -3px; border: 0; border-radius: 50%; background: var(--ink); }
+input[type=range]::-moz-range-thumb { width: 7px; height: 7px; border: 0; border-radius: 50%; background: var(--ink); }
+input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.3); }
+/* Boxes drawn with the same pen: an empty square, inked in when it's on */
+input[type=checkbox] { -webkit-appearance: none; appearance: none; width: 9px; height: 9px; margin: 0; flex: none; border: 1px solid var(--ink); cursor: pointer; }
+input[type=checkbox]:checked { background: var(--ink); box-shadow: inset 0 0 0 1.5px var(--paper); }
+input[type=text] { width: 100%; font: inherit; color: var(--ink); background: none; border: 0; border-bottom: 1px solid var(--ink); border-radius: 0; padding: 1px 0; outline: none; }
+input[type=text]::placeholder { color: var(--mute); }
+/* ‹ value › : every choice between named things, and the arrows on the people strip */
+.pick { display: flex; align-items: center; justify-content: space-between; }
+.pick span { flex: 1; text-align: center; }
+.arrow { width: 14px; flex: none; color: var(--mute); }
+.arrow:hover { color: var(--ink); }
+.arrow:disabled { opacity: .25; cursor: default; }
+.links { display: flex; gap: var(--s4); min-height: var(--row); align-items: center; color: var(--mute); }
+.links button:hover { color: var(--ink); }
+/* a section's name in the label column, its one action centred on the values below it */
+.sub { color: var(--mute); }
+.sub button { justify-self: center; }
+.sub button:hover { color: var(--ink); }
+
+/* ---------- people ----------
+   One person at a time, big, with arrows either side to step along the line */
+.viewer { display: flex; align-items: center; }
+.viewer .arrow { height: 132px; font-size: 13px; }
+.stagebox { flex: 1 1 0; min-width: 0; }
+.stage { display: block; width: 100%; height: 132px; }
+/* a choice that doesn't apply right now: still there, but greyed and still */
+.row.off { opacity: .3; }
+.row.off .arrow { pointer-events: none; }
+
+/* ---------- ink ----------
+   Small squares of ink, like the checkboxes; the chosen one gets a ring. The + opens any colour you like */
+.dots { display: flex; gap: var(--s2); align-items: center; }
+.dot { position: relative; width: 9px; height: 9px; background: var(--c); }
+.dot.on { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 2.5px var(--c); }
+.dot.more { display: grid; place-items: center; background: none; color: var(--mute); font-size: 11px; line-height: 1; cursor: pointer; }
+.dot.more:hover { color: var(--ink); }
+.dot.more.on { background: var(--c); color: transparent; }
+.dot.more input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* ---------- info ---------- */
+.about h3 { font: inherit; color: var(--mute); margin: var(--s4) 0 var(--s1); }
+.about h3:first-child { margin-top: 0; }
+.about p { margin: 0; }
+
+/* ---------- code ---------- */
+.actions { display: flex; gap: var(--s2); align-items: center; }
+.actions button { border: 1px solid var(--ink); padding: var(--s1) var(--s2); }
+.actions button:hover { background: var(--ink); color: var(--paper); }
+.actions button.quiet { border-color: var(--rule); }
+</style>
+</head>
+<body>
+<div class="corner" data-cursor-ignore>
+  <button id="gear" aria-label="Settings" aria-expanded="false">
+    <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M7 10h16M7 15h16M7 20h16"/><circle cx="12" cy="10" r="2" fill="var(--paper)"/><circle cx="19" cy="15" r="2" fill="var(--paper)"/><circle cx="10" cy="20" r="2" fill="var(--paper)"/></svg>
+  </button>
+  <button id="infoBtn" aria-label="About" aria-expanded="false">
+    <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="15" cy="15" r="8"/><path d="M15 14v5"/><circle cx="15" cy="11" r=".6" fill="currentColor"/></svg>
+  </button>
+  <button id="codeBtn" aria-label="Code for your site" aria-expanded="false">
+    <svg viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="7.5" y="7.5" width="15" height="15"/><path transform="translate(15.6 15.3) scale(.82) translate(-15.6 -15.3)" d="M14 12v5.2c0 1-.6 1.6-1.5 1.6s-1.4-.5-1.5-1.2M20.2 12.6c-.3-.5-.9-.8-1.6-.8-.9 0-1.6.5-1.6 1.3 0 1.8 3.4 1.1 3.4 3.1 0 .9-.8 1.5-1.8 1.5-.8 0-1.5-.4-1.8-1"/></svg>
+  </button>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="dry" x="-2%" y="-2%" width="104%" height="104%">
+    <feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="4" result="wob"/>
+    <feDisplacementMap in="SourceGraphic" in2="wob" scale="1.1" xChannelSelector="R" yChannelSelector="G" result="ink"/>
+    <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="1" seed="11" result="tooth"/>
+    <feColorMatrix in="tooth" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -9 6.5" result="specks"/>
+    <feComposite in="ink" in2="specks" operator="in"/>
+  </filter>
+</svg>
+<div class="pop" id="panel" data-cursor-ignore><div class="ink">
+  <div class="pages">
+    <div class="page on" id="line"></div>
+    <div class="page" id="people">
+      <div class="viewer"><button class="arrow" id="prev" aria-label="The person in front">‹</button><div class="stagebox"><canvas class="stage" id="stage" aria-label="The person you're dressing"></canvas></div><button class="arrow" id="next" aria-label="The person behind">›</button></div>
+      <div class="row two"><span>In line</span><span class="pick"><button class="arrow" id="earlier" aria-label="Move nearer the front">‹</button><span id="place"></span><button class="arrow" id="later" aria-label="Move nearer the back">›</button></span></div>
+      <hr>
+      <div class="row two sub"><span>Look</span><button id="dice">Surprise me</button></div>
+      <div id="person"></div>
+      <hr>
+      <div class="links"><button id="shuffle">Shuffle everyone</button><button id="reset">Reset</button></div>
+    </div>
+    <div class="page" id="more"></div>
+  </div>
+  <div class="head tabs bottom"><button class="on" data-page="line">Line</button><button data-page="people">People</button><button data-page="more">More</button></div>
+</div></div>
+
+<div class="pop" id="code" data-cursor-ignore><div class="ink">
+  <div class="head"><span>Code</span></div>
+  <div class="pages about">
+    <p class="body">One script tag with everything in it, set up the way you have it now. Paste it just before &lt;/body&gt;.</p>
+  </div>
+  <div class="foot"><div class="actions"><button id="copy">Copy code</button><button id="download" class="quiet">Download .js</button><span class="mute" id="done"></span></div></div>
+</div></div>
+
+<div class="pop" id="about" data-cursor-ignore><div class="ink">
+  <div class="head"><span>Cursor &amp; Co.</span></div>
+  <div class="pages about">
+    <p class="body">A little line of ink people that follows your cursor, or your finger.</p>
+    <h3>On your site</h3>
+    <p class="body">Set them up in the settings, then open JS and Copy code: one script tag with everything in it. Paste it just before &lt;/body&gt;. No libraries, nothing to load, and it never gets in the way of clicks.</p>
+  </div>
+  <div class="foot"><p class="mute">A <a href="https://maybemachines.com" target="_blank" rel="noopener">Maybe Machine</a> by <a href="https://ravipopat.info" target="_blank" rel="noopener">Ravi Popat</a></p></div>
+</div></div>
+
+<script src="cursor-and-co.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const Q = CursorAndCo, D = Q.defaults, opts = Object.assign({}, D);
+
+// ---------- controls ----------
+const CHAT = ['Off', 'Some', 'More', 'Lots'];
+const range = (key, label, min, max, step, show) => ({ key, show, html: `<div class="row"><label for="c-${key}">${label}</label><input type="range" id="c-${key}" min="${min}" max="${max}" step="${step}" value="${opts[key]}"><output id="o-${key}"></output></div>` });
+const checks = (list, cls = '') => ({ html: `<div class="checks ${cls}">${list.map(([key, label]) => `<label><input type="checkbox" id="c-${key}" ${opts[key] ? 'checked' : ''}>${label}</label>`).join('')}</div>` });
+const pick = (id, label) => `<div class="row two"><span>${label}</span><span class="pick" data-pick="${id}"><button class="arrow" data-step="-1" aria-label="Previous">‹</button><span></span><button class="arrow" data-step="1" aria-label="Next">›</button></span></div>`;
+const rule = { html: '<hr>' };
+const INKS = ['#1a1817', '#2c3e66', '#7a2e2a', '#2f5040', '#6b5640', '#8a8580'];
+const dots = (key, label, list) => ({ html: `<div class="row two"><span>${label}</span><span class="dots" data-dots="${key}">${list.map(c => `<button class="dot" data-c="${c}" style="--c:${c}" aria-label="${label} ${c}"></button>`).join('')}<label class="dot more" aria-label="Any ${label.toLowerCase()} colour">+<input type="color" id="c-${key}" value="${opts[key]}"></label></span></div>` });
+const CHOICES = { devices: [['all', 'Mouse and touch'], ['mouse', 'Mouse only'], ['touch', 'Touch only']], layer: [['top', 'On top'], ['behind', 'Behind content']] };
+const choose = (key, label) => ({ html: pick('opt-' + key, label) });
+const PAGES = {
+  line: [
+    range('people', 'People', 0, Q.cast, 1, v => v || 'None'),
+    range('size', 'Size', .9, 1.6, .05, v => Math.round(v * 100) + '%'),
+    range('gap', 'Gap', 12, 34, 1, v => v),
+    range('speed', 'Pace', .7, 1.5, .05, v => (+v).toFixed(2).replace(/0$/, '') + '×'),
+    { html: pick('n-dog', 'Dogs') + pick('n-cat', 'Cats') + pick('n-balloon', 'Balloons') }, // up to three of each; no people, and the dogs and cats go on their own
+    rule,
+    dots('ink', 'Ink', INKS), // no fill: the people take the page as it is
+    rule,
+    range('chatter', 'Talking', 0, 3, 1, v => CHAT[v]),
+    range('wander', 'Wander off', 0, 60, 5, v => v ? v + 's' : 'Never'),
+    checks([['birds', 'Birds'], ['wind', 'Wind'], ['offLead', 'Dog runs'], ['poke', 'Clickable']], 'duo'),
+  ],
+  more: [
+    choose('devices', 'Devices'),
+    choose('layer', 'Layer'),
+    { html: `<div class="row two"><label for="c-fadeOver">Fade over</label><input type="text" id="c-fadeOver" placeholder="nav, .hero" spellcheck="false"></div>` },
+    checks([['fadeOverFields', 'Text fields'], ['reducedMotion', 'Reduce motion']], 'duo'),
+  ],
+};
+for (const id in PAGES) $('#' + id).innerHTML = PAGES[id].map(c => c.html).join('');
+const shown = Object.values(PAGES).flat().filter(c => c.show);
+function show() {
+  for (const g of document.querySelectorAll('[data-dots]')) { // ring the chosen dot, or the + if it's a colour of your own
+    const v = opts[g.dataset.dots].toLowerCase(); let hit = false;
+    for (const d of g.querySelectorAll('[data-c]')) { const on = d.dataset.c === v; d.classList.toggle('on', on); hit = hit || on; }
+    const more = g.querySelector('.more'); more.classList.toggle('on', !hit); more.style.setProperty('--c', v);
+  }
+  for (const c of shown) $('#o-' + c.key).textContent = c.show(+opts[c.key]);
+  for (const k in CHOICES) $(`[data-pick="opt-${k}"] span`).textContent = CHOICES[k].find(c => c[0] === opts[k])[1];
+  for (const k of ANIMALS) { // the counters: none to three, and balloons need someone to hold them
+    const g = $(`[data-pick="n-${k}"]`), off = k === 'balloon' && !opts.people, n = off ? 0 : +opts[k];
+    g.querySelector('span').textContent = n ? n : 'None'; g.parentNode.classList.toggle('off', off);
+    g.querySelector('[data-step="-1"]').disabled = off || n <= 0; g.querySelector('[data-step="1"]').disabled = off || n >= 3;
+  }
+}
+
+function read(el) {
+  const key = el.id.slice(2);
+  opts[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
+  if (key === 'people') sel = clampSel(sel);
+  update();
+}
+$('#panel').addEventListener('click', e => {
+  const d = e.target.closest('[data-c]'); if (!d) return;
+  const key = d.parentNode.dataset.dots; opts[key] = d.dataset.c; $('#c-' + key).value = d.dataset.c; update();
+});
+for (const ev of ['input', 'change']) $('#panel').addEventListener(ev, e => { if (e.target.id && e.target.id.startsWith('c-')) read(e.target); });
+
+// ---------- people ----------
+// The whole cast of twelve, front of the line first. The People slider decides how many of them come out.
+const fresh = () => Array.from({ length: Q.cast }, (_, i) => Q.spec(i));
+let cast = fresh(), sel = 0;
+const PARTS = [ // [key, label, values, names]
+  ['kid', 'Age', [false, true], ['Adult', 'Kid']],
+  ['hair', 'Hair', ['short', 'long', 'bun', 'bald'], ['Short', 'Long', 'Bun', 'Bald']],
+  ['hat', 'Hat', ['', 'beanie', 'cap', 'bowler'], ['None', 'Beanie', 'Cap', 'Bowler']],
+  ['hatFill', 'Hat pattern', ['k', 'stripe'], ['Plain', 'Striped']],
+  ['coat', 'Top', ['w', 'k', 'stripe', 'hatch'], ['White', 'Black', 'Stripes', 'Hatched']],
+  ['long', 'Length', [false, true], ['Jacket', 'Long coat']],
+  ['trousers', 'Bottoms', ['k', 'w'], ['Black', 'White']],
+  ['bag', 'Bag', ['', 'back', 'tote'], ['None', 'Backpack', 'Tote']],
+  ['walk', 'Walk', Q.walks, Q.walks.map(w => w[0].toUpperCase() + w.slice(1))],
+  ['with', 'Holding', ['', 'dog', 'cat', 'balloon'], ['Nothing', 'The dog', 'The cat', 'The balloon']],
+];
+const SLIDE = [['h', 'Height', .85, 1.15], ['w', 'Build', .85, 1.25]];
+$('#person').innerHTML = PARTS.map(([k, l]) => pick('p-' + k, l)).join('')
+  + SLIDE.map(([k, l, a, b]) => `<div class="row"><label for="p-${k}">${l}</label><input type="range" id="p-${k}" min="${a}" max="${b}" step=".01"><output></output></div>`).join('');
+
+function picks() { // the ‹ value › readouts
+  const p = cast[sel];
+  for (const [k, , vals, names] of PARTS) $(`[data-pick="p-${k}"] span`).textContent = names[Math.max(0, vals.indexOf(k === 'with' ? holding(p) : p[k] == null ? '' : p[k]))];
+  const off = !p.hat, hf = $('[data-pick="p-hatFill"]').parentNode; // no hat, no hat pattern
+  hf.classList.toggle('off', off); hf.querySelectorAll('button').forEach(b => { b.disabled = off; });
+  $('#place').textContent = !opts.people ? 'Not out' : sel === 0 ? 'Front' : sel === opts.people - 1 ? 'Back' : `${sel + 1} of ${opts.people}`;
+  $('#earlier').disabled = sel === 0; $('#later').disabled = sel >= opts.people - 1;
+  for (const [k] of SLIDE) { $('#p-' + k).value = p[k]; $('#p-' + k).nextElementSibling.textContent = Math.round(p[k] * 100) + '%'; }
+}
+// whoever you're dressing, big, with the ink boiling like it does in the line
+(function stage() {
+  const c = $('#stage'), r = Math.min(2, devicePixelRatio || 1);
+  if (c.clientWidth) {
+    const w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    try { Q.stage(c, cast[sel]); } catch (e) { if (!stage.told) { stage.told = true; console.error(e); } } // one bad frame mustn't stop the preview
+  }
+  requestAnimationFrame(stage);
+})();
+// Holding shows what this person really has in the line, given to them or theirs by default.
+// The Dog, Cat and Balloon switches follow it: hand someone the dog and the dog is on; take it off them and it's gone.
+// With up to three of each, handing someone a dog adds a dog (or, if all three are out, takes one off somebody else),
+// and taking it away leaves one fewer. 'none' keeps them empty-handed rather than handed the next one going.
+const ANIMALS = ['dog', 'cat', 'balloon'];
+const holding = p => { const H = Q.holders(); return ANIMALS.find(k => (H[k] || []).includes(p.id)) || ''; };
+function setPart(k, v) {
+  const p = cast[sel];
+  if (k === 'with') {
+    const was = holding(p); if (was === v) return;
+    if (was) opts[was] = Math.max(0, +opts[was] - 1);
+    if (v) {
+      if (+opts[v] < 3) opts[v] = +opts[v] + 1;
+      else { const H = Q.holders()[v], q = cast.find(o => o !== p && H.includes(o.id) && o.with !== v) || cast.find(o => o !== p && H.includes(o.id)); if (q) q.with = 'none'; }
+    }
+    v = v || 'none';
+  }
+  p[k] = v; designed();
+}
+$('#panel').addEventListener('click', e => {
+  const b = e.target.closest('[data-step]'); if (!b) return;
+  const id = b.parentNode.dataset.pick, s = +b.dataset.step;
+  if (id.startsWith('n-')) { const k = id.slice(2); opts[k] = Math.max(0, Math.min(3, +opts[k] + s)); update(); return; }
+  if (id.startsWith('opt-')) { const k = id.slice(4), l = CHOICES[k], i = l.findIndex(c => c[0] === opts[k]); opts[k] = l[(i + s + l.length) % l.length][0]; update(); return; }
+  const [k, , vals] = PARTS.find(p => 'p-' + p[0] === id), cur = k === 'with' ? holding(cast[sel]) : cast[sel][k] == null ? '' : cast[sel][k];
+  setPart(k, vals[(vals.indexOf(cur) + s + vals.length) % vals.length]);
+});
+for (const [k] of SLIDE) $('#p-' + k).addEventListener('input', e => setPart(k, +e.target.value));
+
+const any = a => a[Math.floor(Math.random() * a.length)];
+function surprise(p) { // a whole new outfit, same person
+  for (const [k, , vals] of PARTS) if (k !== 'with') p[k] = any(vals);
+  if (p.kid) p.walk = Math.random() < .7 ? 'bouncy' : p.walk;
+  p.h = +(.9 + Math.random() * .2).toFixed(2); p.w = +(.88 + Math.random() * .3).toFixed(2);
+}
+const move = s => { const j = sel + s; if (j < 0 || j >= opts.people) return; [cast[sel], cast[j]] = [cast[j], cast[sel]]; sel = j; designed(); };
+$('#earlier').addEventListener('click', () => move(-1));
+$('#later').addEventListener('click', () => move(1));
+$('#dice').addEventListener('click', () => { surprise(cast[sel]); designed(); });
+$('#shuffle').addEventListener('click', () => { cast.forEach(surprise); designed(); });
+$('#reset').addEventListener('click', () => { cast = fresh(); sel = 0; designed(); });
+for (const [id, s] of [['#prev', -1], ['#next', 1]]) $(id).addEventListener('click', () => { sel = clampSel(sel + s); drawCast(); picks(); });
+
+const clampSel = i => Math.max(0, Math.min(opts.people - 1, i));
+function drawCast() { // the arrows either side of the person: fade at the front and the back of the line
+  sel = clampSel(sel);
+  $('#prev').disabled = sel === 0; $('#next').disabled = sel >= opts.people - 1;
+}
+const plain = () => JSON.stringify(cast) === JSON.stringify(fresh());
+function designed() { opts.line = plain() ? null : cast.map(p => Object.assign({}, p)); update(); }
+
+// ---------- tabs, open and close ----------
+const panel = $('#panel'), gear = $('#gear'), about = $('#about'), infoBtn = $('#infoBtn'), code = $('#code'), codeBtn = $('#codeBtn');
+let page = 'line';
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  page = b.dataset.page;
+  document.querySelectorAll('.tabs button').forEach(t => t.classList.toggle('on', t === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === page));
+  if (page === 'people') { drawCast(); picks(); }
+});
+// settings, info and code share the corner: opening one closes the others
+const POPS = [[panel, gear], [about, infoBtn], [code, codeBtn]];
+function reveal(which) { // which: a popover, or null for none
+  for (const [p, b] of POPS) { const on = p === which; p.classList.toggle('open', on); b.setAttribute('aria-expanded', on); }
+  if (which === panel && page === 'people') drawCast();
+}
+for (const [p, b] of POPS) b.addEventListener('click', () => reveal(p.classList.contains('open') ? null : p));
+addEventListener('keydown', e => { if (e.key === 'Escape') reveal(null); });
+addEventListener('pointerdown', e => { if (!e.target.closest('[data-cursor-ignore]')) reveal(null); });
+
+// ---------- code ----------
+const lit = v => typeof v === 'string' ? `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'` : typeof v === 'number' ? String(+v.toFixed(2)) : String(v);
+function people() { // each designed person as only what differs from how they'd come out anyway
+  const list = cast.slice(0, opts.people), same = p => JSON.stringify(p) === JSON.stringify(Q.spec(p.id));
+  let n = list.length;
+  for (let k = 0; k <= list.length; k++) { // the tail can go if the script would fill it in exactly the same
+    const used = new Set(list.slice(0, k).map(p => p.id)), fill = [...Array(Q.cast).keys()].filter(i => !used.has(i));
+    if (list.slice(k).every((p, j) => same(p) && p.id === fill[j])) { n = k; break; }
+  }
+  return '[' + list.slice(0, Math.max(1, n)).map(p => {
+    const d = Q.spec(p.id), out = ['id: ' + p.id];
+    for (const k in p) if (k !== 'id' && JSON.stringify(p[k]) !== JSON.stringify(d[k])) out.push(k + ': ' + lit(p[k]));
+    return '{ ' + out.join(', ') + ' }';
+  }).join(', ') + ']';
+}
+function settings() { // only what differs from the defaults
+  const out = [];
+  for (const k in D) {
+    if (k === 'line') { if (opts.line) out.push('line: ' + people()); continue; }
+    if (String(opts[k]) !== String(D[k])) out.push(k + ': ' + (typeof D[k] === 'number' ? lit(+opts[k]) : lit(opts[k])));
+  }
+  return out.length ? `{ ${out.join(', ')} }` : '';
+}
+const source = () => '/* Cursor & Co. · A Maybe Machine by Ravi Popat */\n' + Q.source.replace(/<\/script/gi, '<\\/script');
+function said(t) { $('#done').textContent = t; clearTimeout(said.t); said.t = setTimeout(() => { $('#done').textContent = ''; }, 2000); }
+$('#copy').addEventListener('click', async () => { // one block with everything in it: paste it before </body>
+  const text = `<script>\n${source()}CursorAndCo.start(${settings()});\n<\/script>`;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  said('Copied');
+});
+$('#download').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([source()], { type: 'text/javascript' }));
+  a.download = 'cursor-and-co.js'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// ---------- preview ----------
+// The page takes the fill colour, so you see them on the background they'll sit on. `preview` skips the device checks here.
+function update() {
+  document.documentElement.style.setProperty('--ink', opts.ink);
+  document.documentElement.style.setProperty('--paper', opts.paper);
+  Q.set(Object.assign({}, opts, { preview: true }));
+  show(); picks(); // after the line re-forms, so Holding can say who really has what
+  if (panel.classList.contains('open') && page === 'people') drawCast();
+}
+Q.start(Object.assign({}, opts, { preview: true }));
+update();
+</script>
+</body>
+</html>
