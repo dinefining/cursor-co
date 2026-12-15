@@ -138,15 +138,16 @@ function edge(P, w, halo) {
   if (halo) { const c = INK_; INK_ = PAPER; stroke(P, 2.6 + w, true); INK_ = c; }
   stroke(P, w * 1.7, true); // wider, because the fill will cover its inner half
 }
-function handText(str, x, y, size) {
+function handText(str, x, y, size, light) { // light: written in paper instead, over a dark page
   ctx.font = `600 ${size}px ${FONT}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   let cx = x - ctx.measureText(str).width / 2;
   const g = [];
   for (const ch of str) { const cw = ctx.measureText(ch).width; g.push([ch, cx + cw / 2, y + (R() - .5) * .5, (R() - .5) * .14]); cx += cw; }
-  ctx.strokeStyle = PAPER; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
-  for (const pass of ['strokeText', 'fillText']) for (const [ch, gx, gy, r] of g) {
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 2 * EDGE + .1; ctx.lineJoin = 'round'; // the same fine paper edge as the figures
+  if (light) ctx.fillStyle = PAPER;
+  for (const pass of light ? ['fillText'] : ['strokeText', 'fillText']) for (const [ch, gx, gy, r] of g) {
     ctx.save(); ctx.translate(gx, gy); ctx.rotate(r);
-    if (pass === 'fillText' && dry) { ctx.globalAlpha = .55; ctx.fillStyle = INK; ctx.fillText(ch, 0, 0); ctx.globalAlpha = 1; dry.setTransform(ctx.getTransform().invertSelf().translateSelf(...dryAt)); ctx.fillStyle = dry; } // dry ink over a softer solid one: a little of the paper's tooth, not much
+    if (pass === 'fillText' && dry && !light) { ctx.globalAlpha = .55; ctx.fillStyle = INK; ctx.fillText(ch, 0, 0); ctx.globalAlpha = 1; dry.setTransform(ctx.getTransform().invertSelf().translateSelf(...dryAt)); ctx.fillStyle = dry; } // dry ink over a softer solid one: a little of the paper's tooth, not much
     ctx[pass](ch, 0, 0); ctx.restore();
   }
 }
@@ -201,7 +202,11 @@ function makePerson(id, kid, spec) { // dice for everything, unless a spec says 
   return m;
 }
 
-function drawPerson(m) {
+function drawPerson(m) { // over a dark part of the page, a paper edge first: the whole figure in paper, a touch wider, with the same pen
+  if (m.rim > .03) { RIM = EDGE * m.rim; inkPerson(m); RIM = 0; }
+  inkPerson(m);
+}
+function inkPerson(m) {
   const sc = m.kid ? .76 * m.h : m.h, w = m.w, act = m.act && m.act.kind, wk = m.wk;
   pen(m.id * 977 + Math.floor(time * 7 + m.phase * 3));
   m.bxy = null;
@@ -517,7 +522,7 @@ function drawDog(d) { // a small round dog: big head, floppy ears, stubby legs, 
   // in ink on top, so there are no white lines inside it, only its white muzzle and eyes. Both passes use the same pen.
   const seed = d.id * 613 + Math.floor(time * 7 + d.phase) + 5;
   parts.sort((a, b) => a.dep - b.dep);
-  if (dark) { RIM = 1.2; pen(seed); parts.forEach(p => p.f()); RIM = 0; }
+  if (dark && d.rim > .03) { RIM = EDGE * d.rim; pen(seed); parts.forEach(p => p.f()); RIM = 0; } // only when it needs one: see edges()
   pen(seed); parts.forEach(p => p.f());
   if (d.lieT > 1.3 && d.lieT < 3.2) { // a big sigh as it settles
     const n = P3(hF + 4.4, 0, hy + .9), dx = C >= 0 ? 1 : -1, g = (d.lieT - 1.3) / 1.9;
@@ -708,8 +713,9 @@ function drawCat(c) { // a little black cat: big round head, pointed ears, white
   const ear = sd => path(jit([P3(hF - .8 - back, sd * .35, hy - HR * .6), P3(hF - .4 - back * 1.6, sd * 1.65, hy - HR * 1.75 + back * 1.5), P3(hF + .5, sd * 2.2, hy - HR * .35)], .02), true); // tall and pointed
   const pieces = [path(jit(hull(bp), .03), true), path(jit(limbPts(...T3, ...tw), .03), true), ...legs,
     path(jit(ellipsoid(hF, 0, hy, HR * .95, HR, HR * .9), .03), true), ear(-1), ear(1)];
-  INK_ = PAPER; for (const P of pieces) stroke(P, 1.5, true); INK_ = INK; // a thin paper rim, so it still reads against black coats
-  for (const P of pieces) stroke(P, .9, true);
+  const ps = Math.floor(R() * 1e9); // the rim and the outline get the same wobble, so the rim shows as an even hairline
+  if (c.rim > .03) { pen(ps); INK_ = PAPER; for (const P of pieces) stroke(P, .9 + EDGE * c.rim, true); INK_ = INK; } // a paper rim, only when it needs one: see edges()
+  pen(ps); for (const P of pieces) stroke(P, .9, true);
   for (const P of pieces) fill(P, 'k');
   // the face, in paper: two round eyes that look where it's going, or shut
   INK_ = PAPER;
@@ -980,15 +986,18 @@ function leash(m) {
 }
 function shadow(rx) { // a hatched patch of ground
   ctx.save(); ctx.beginPath(); ctx.ellipse(0, 0, rx, 2.1, 0, 0, 7); ctx.clip();
+  if (RIM) ctx.globalAlpha = 0; // no edge round a shadow: it's still drawn (unseen), so the pen stays in step
   for (let x = -rx - 4; x < rx; x += 1.9) line([[x, 2.3], [x + 3.6, -2.3]], .42, .05);
   ctx.restore();
 }
-function speak(x, y, text, away = 0) { // a tick straight up from the head, the words on top; beside a balloon, they sit off to the other side
+function speak(x, y, text, away = 0, light = false) { // a tick straight up from the head, the words on top; beside a balloon, they sit off to the other side
   pen(text.length * 13 + Math.floor(x));
   const size = Math.max(6, 9.5 / U); ctx.font = `600 ${size}px ${FONT}`;
   const tx = x + away * Math.max(0, ctx.measureText(text).width / 2 - 2.5); // the tick stays under the first (or last) letter
+  if (light) INK_ = PAPER;
   line([[x, y - 2], [x + .15, y - 13]], .6, .05);
-  handText(text, tx, y - 16.5, size);
+  INK_ = INK;
+  handText(text, tx, y - 16.5, size, light);
 }
 
 // ---------- the queue ----------
@@ -1375,7 +1384,50 @@ function step(dt) {
   for (const m of members) behave(m, dt);
   animals(dt);
 }
+// ---------- paper edges ----------
+const EDGE = .25; // how much wider the paper pass is than the ink: about a hairline each side
+// A black cat or a black dog is a solid silhouette. On plain paper that's all it needs, like the people. But up on
+// a shoulder, in front of someone, next to another black animal, or over a dark part of the page (or a photo), it
+// would sink into what's behind it, so then, and only then, it gets a thin even edge of paper. It comes and goes softly.
+// People get the same edge over a dark part of the page, so a black coat or dark hair doesn't vanish into it.
+const lum = c => { const [r, g, b] = c.map(v => v / 255).map(v => v <= .04 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+function behind(px, py) { // what the page shows at this point, under the canvas: a colour, or 'busy' for a picture
+  if (O.layer === 'behind' || !document.elementsFromPoint) return null;
+  for (const el of document.elementsFromPoint(px, py)) {
+    if (el === cv || el === sw) continue;
+    if (/^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|svg)$/.test(el.tagName)) return 'busy';
+    const st = getComputedStyle(el);
+    if (st.backgroundImage && st.backgroundImage !== 'none') return 'busy';
+    const m = st.backgroundColor.match(/[\d.]+/g);
+    if (m && (m[3] == null || +m[3] > .5)) return m.slice(0, 3).map(Number);
+  }
+  return null; // nothing painted: the page's own white
+}
+function edges(dt) {
+  const ink = INKL, seen = members.filter(m => !m.ghost), dark = all().filter(e => (e.kind === 'cat' || (e.kind === 'dog' && e.fill === 'k')));
+  for (const e of dark) {
+    e.bgT = (e.bgT || 0) - dt;
+    if (e.bgT <= 0) { // the page doesn't change much: a look every quarter second is plenty
+      e.bgT = .25;
+      const b = behind(e.x * U, (e.y - e.z - 6) * U);
+      e.onDark = b === 'busy' || (Array.isArray(b) && Math.abs(lum(b) - ink) < .3);
+    }
+    const near = seen.some(m => Math.abs(m.x - e.x) < 11 && Math.abs(m.y - e.y) < 12) || dark.some(o => o !== e && Math.abs(o.x - e.x) < 14 && Math.abs(o.y - e.y) < 10);
+    const want = e.perch || near || e.onDark ? 1 : 0;
+    e.rim = (e.rim || 0) + (want - (e.rim || 0)) * Math.min(1, dt * 6);
+  }
+  for (const d of all()) if (d.kind === 'dog' && d.fill !== 'k') { // a white dog needs no edge, but its words need to know the page
+    d.bgT = (d.bgT || 0) - dt;
+    if (d.bgT <= 0) { d.bgT = .3; const b = behind(d.x * U, (d.y - d.z - 6) * U); d.onDark = b === 'busy' || (Array.isArray(b) && Math.abs(lum(b) - ink) < .3); }
+  }
+  for (const m of seen) { // people: just the page behind them, looked at about where their coat is
+    m.bgT = (m.bgT || 0) - dt;
+    if (m.bgT <= 0) { m.bgT = .25 + Math.random() * .05; const b = behind(m.x * U, (m.y - m.z - 14) * U); m.onDark = b === 'busy' || (Array.isArray(b) && Math.abs(lum(b) - ink) < .3); }
+    m.rim = (m.rim || 0) + ((m.onDark ? 1 : 0) - (m.rim || 0)) * Math.min(1, dt * 6);
+  }
+}
 function animals(dt) { // and everything else that goes on round the people
+  edges(dt);
   for (const m of members) if (m.dog) dogStep(m.dog, dt);
   for (const c of cats()) catStep(c, dt);
   birdStep(dt);
@@ -1408,7 +1460,7 @@ function draw() {
   drawGust(true);
   for (const e of all()) if (e.say) {
     const y = e.kind === 'dog' ? e.y - e.z * DOGS + e.top + 3 : e.y - e.z + e.top; // a dog barks from down where it is
-    speak(e.kind === 'person' ? e.x : e.x + 2, y, e.say.text, !e.bxy ? 0 : e.bxy[0] > e.x ? -1 : 1);
+    speak(e.kind === 'person' ? e.x : e.x + 2, y, e.say.text, !e.bxy ? 0 : e.bxy[0] > e.x ? -1 : 1, !!e.onDark); // over a dark page the words go white
   }
 }
 function rgb(c) { // any CSS colour to [r, g, b]
@@ -1623,7 +1675,8 @@ function frame(now) {
   if (!hidden) { step(dt); draw(); }
   raf = requestAnimationFrame(frame);
 }
-function colours() { INK = INK_ = O.ink || DEFAULTS.ink; PAPER = O.paper || DEFAULTS.paper; makeDry(); }
+let INKL = 0; // how light the ink is
+function colours() { INK = INK_ = O.ink || DEFAULTS.ink; PAPER = O.paper || DEFAULTS.paper; INKL = lum(rgb(INK)); makeDry(); }
 function allowed() {
   const mm = q => matchMedia(q).matches;
   if (O.reducedMotion && mm('(prefers-reduced-motion: reduce)')) return false;
