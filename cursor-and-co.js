@@ -4,6 +4,10 @@
    that never takes a click. CursorAndCo.set({...}) changes settings live; CursorAndCo.stop() takes it away. */
 (function cursorAndCo() {
 'use strict';
+// Only ever one line on a page. If this script runs again (the snippet pasted in two places, or a site that runs its
+// scripts again on every page change), the second copy steps aside: CursorAndCo.start() then reaches the line already
+// there, which just takes the new settings and keeps walking.
+if (window.CursorAndCo && window.CursorAndCo.start) return;
 // Each person is a tiny 3D rig (hips, knees, ankles, shoulders, elbows) seen from a slightly raised camera,
 // so they walk correctly in any direction. Everything is inked with one hand-drawn pen: pressure, tremor, overshoot.
 const DEFAULTS = {
@@ -1635,6 +1639,7 @@ function start(opts) {
   GAP = +O.gap; SPEED = 44 * O.speed;
   cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true'); cv.className = 'cursor-and-co';
   ctx = cv.getContext('2d');
+  document.querySelectorAll('canvas.cursor-and-co, .cursor-and-co-switch').forEach(e => e.remove()); // anything left by an older copy
   document.body.appendChild(cv); look();
   for (const k in on) addEventListener(k, on[k], { passive: true });
   try { hidden = !!localStorage.getItem(SWKEY); } catch (e) {}
