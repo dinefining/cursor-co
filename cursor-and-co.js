@@ -13,6 +13,7 @@ const DEFAULTS = {
   wander: 0, poke: true, // seconds of a still cursor before they wander off on their own (0 = they wait); click someone and they jump
   fadeOverFields: true, fadeOver: '', // fade out over text fields, and over anything matching this selector
   devices: 'all', reducedMotion: true, layer: 'top', // 'all' | 'mouse' | 'touch'; sit out when the visitor asks for less motion; 'top' | 'behind'
+  toggle: 'bottom-right', // a small switch so a visitor can send them home: 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left' | 'none'
 };
 const FIELDS = 'textarea, select, [contenteditable=""], [contenteditable="true"], input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=button]):not([type=submit])';
 let O = Object.assign({}, DEFAULTS), cv = null, ctx = null, running = false, raf = 0, ptrPx = null, ptrT = 0, faded = false;
@@ -139,7 +140,11 @@ function handText(str, x, y, size) {
   const g = [];
   for (const ch of str) { const cw = ctx.measureText(ch).width; g.push([ch, cx + cw / 2, y + (R() - .5) * .5, (R() - .5) * .14]); cx += cw; }
   ctx.strokeStyle = PAPER; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
-  for (const pass of ['strokeText', 'fillText']) for (const [ch, gx, gy, r] of g) { ctx.save(); ctx.translate(gx, gy); ctx.rotate(r); ctx[pass](ch, 0, 0); ctx.restore(); }
+  for (const pass of ['strokeText', 'fillText']) for (const [ch, gx, gy, r] of g) {
+    ctx.save(); ctx.translate(gx, gy); ctx.rotate(r);
+    if (pass === 'fillText' && dry) { ctx.globalAlpha = .55; ctx.fillStyle = INK; ctx.fillText(ch, 0, 0); ctx.globalAlpha = 1; dry.setTransform(ctx.getTransform().invertSelf().translateSelf(...dryAt)); ctx.fillStyle = dry; } // dry ink over a softer solid one: a little of the paper's tooth, not much
+    ctx[pass](ch, 0, 0); ctx.restore();
+  }
 }
 
 // ---------- rig ----------
@@ -308,9 +313,14 @@ function drawPerson(m) {
     if (a.side > 0) { m.hand = [m.x + hp[0], m.y - m.z + hp[1]]; m.hp = hp; }
     if (m.hatInHand && a.side > 0) hatShape(m.hat, m.hatFill, hp[0], hp[1] + .45 * Rh, Rh, Math.cos(m.psiH), Math.sin(m.psiH));
     if (m.balloon && a.side > 0) { // a balloon: tall, knotted, shiny, well clear of every head
-      const bx = hp[0] + 3 + Math.sin(time * 1.3 + m.phase) * 1.4 + wl * 9, by = Math.min(hp[1] - 26, headTop - 12);
+      // It floats straight up over the hand. The hand swings as they walk, and the balloon follows a beat behind,
+      // trailing a touch behind the way they're going, so the string only ever leans a little.
+      const dtb = clamp(time - (m.bt == null ? time : m.bt), 0, .1); m.bt = time;
+      m.bh = m.bh == null ? hp[0] : m.bh + (hp[0] - m.bh) * Math.min(1, dtb * 3.5);
+      const bx = m.bh + .4 + Math.sin(time * 1.3 + m.phase) * .8 - clamp(m.vx * .05, -2, 2) + wl * 9, by = Math.min(hp[1] - 26, headTop - 12);
       m.bxy = [m.x + bx, m.y - m.z + by];
-      line([[bx, by + 5.6], [bx + 1.2, by + 9], [bx - .6, by + 12], [(bx + hp[0]) / 2 + .8, (by + hp[1]) / 2 + 5], hp], .45);
+      const sx = (bx - hp[0]) / (hp[1] - by - 5.6); // how far the string leans per unit up
+      line([[bx, by + 5.6], [bx + .5, by + 9], ...[.35, .7].map(u => { const y = by + 5.6 + (hp[1] - by - 5.6) * u; return [hp[0] + sx * (hp[1] - y) + (u < .5 ? -.35 : .3), y]; }), hp], .45);
       balloonShape(bx, by, 1);
     }
   };
@@ -321,7 +331,25 @@ function drawPerson(m) {
   // coat: wide from the front, narrow from the side
   const [tx, ty0] = P3(up(sy), 0, sy), ty = ty0 - sy; // leaning towards or away from you moves the shoulders up or down the page too
   const wS = Math.hypot(4.9 * sc * w * S, 3.4 * sc * C), wH = Math.hypot(5.3 * sc * w * S * (m.long ? 1.1 : 1), 4 * sc * C * (m.long ? 1.15 : 1));
-  const coat = [[tx - wS + 1.1, sy - .7 + ty], [tx, sy - 1.2 + ty], [tx + wS - 1.1, sy - .7 + ty], [tx + wS + .2, sy + 2.6 + ty * .9], [wH + wl * (m.long ? 1.8 : .7), hem], [wl * (m.long ? 1.6 : .6), hem + .6], [-wH + wl * (m.long ? 1.8 : .7), hem], [tx - wS - .2, sy + 2.6 + ty * .9]];
+  // The hem is a ring of cloth round the thighs, seen from this angle and kept nearly flat. Each thigh pushes on it where
+  // it passes: the whole hem swings a little with the stride, and a leg striding out stretches it forward and lifts it
+  // a touch over the knee. A long coat, reaching further down the thigh, gets pushed about the most.
+  const rF = 4 * sc * (m.long ? 1.15 : 1), rL = 5.3 * sc * w * (m.long ? 1.1 : 1), wx = wl * (m.long ? 1.8 : .7), ring_ = [];
+  const push = L.map(l => { const t = l.kY > .5 ? clamp((hem - hipY) / l.kY, 0, 1) : 1, F = l.kF * t; return { Lt: l.side * lat, F, out: Math.max(0, Math.abs(F) + 1.7 * sc - rF * .85) * Math.sign(F) }; });
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), Lt = rL * sa;
+    let F = rF * ca, lift = 0;
+    for (const q of push) {
+      const k = Math.exp(-(((Lt - q.Lt) / (rL * .65)) ** 2));
+      F += (q.F * .3 + q.out * Math.max(0, ca * Math.sign(q.out))) * k;
+      lift += Math.abs(q.out) * Math.max(0, ca * Math.sign(q.out)) * k * .35;
+    }
+    ring_.push({ x: F * C - Lt * S + wx, y: hem - lift + (F * S + Lt * C) * VY * .22, d: F * S + Lt * C });
+  }
+  let iR = 0, iL = 0; ring_.forEach((p, i) => { if (p.x > ring_[iR].x) iR = i; if (p.x < ring_[iL].x) iL = i; });
+  const arc = dir => { const o = []; for (let i = iR; ; i = (i + dir + 24) % 24) { o.push(ring_[i]); if (i === iL) return o; } };
+  const A1 = arc(1), A2 = arc(-1), near = A1[A1.length >> 1].d >= A2[A2.length >> 1].d ? A1 : A2; // the half of the hem nearer to you: right round to left
+  const coat = [[tx - wS + 1.1, sy - .7 + ty], [tx, sy - 1.2 + ty], [tx + wS - 1.1, sy - .7 + ty], [tx + wS + .2, sy + 2.6 + ty * .9], ...near.map(p => [p.x, p.y]), [tx - wS - .2, sy + 2.6 + ty * .9]];
   shape(coat, m.coat); coatPts = coat;
   if (m.coat === 'w' && S > .25) { const a = P3(up(sy + 1.5) + 3.2 * sc, 0, sy + 1.5), b = P3(3.6 * sc, 0, hem); line([a, b], .6); }
   if (m.bag === 'back' && S > .2) { if (m.coat === 'k') INK_ = PAPER; for (const s2 of [-1, 1]) line([P3(up(sy) + .4, s2 * 2.2 * sc * w, sy + .2), P3(up(sy + 3) + 1.9 * sc, s2 * 2.7 * sc * w, sy + 3.2 * sc), P3(1.2 * sc, s2 * 3.5 * sc * w, sy + 6.2 * sc)], .8, .03); INK_ = INK; } // straps from the front: over the shoulder and down under the arm
@@ -570,6 +598,22 @@ function catStep(c, dt) {
   }
   if (d && settled && !c.cd && d.lieT > 2 && calm > 6 && Math.random() < dt * .3) { c.mode = 'curl'; c.mt = 30; }
   if (groundBird && settled && !c.cd && calm > 3 && Math.random() < dt * .5 && gdist(c, bird) < 170) { c.mode = 'stalk'; c.prey = bird; c.mt = 9; }
+  const spot = (x, y, r0, r1) => { const a = rnd(0, Math.PI * 2), r = rnd(r0, r1); return [clamp(x + Math.cos(a) * r, 25, Wu - 25), clamp(y + Math.sin(a) * r * VY, Math.max(TOP, Hu * .3), Hu - 12)]; };
+  if (settled && c.mode !== 'weave' && !c.cd && calm > 5 && Math.random() < dt * .07) { c.mode = 'stroll'; c.sg = spot(c.x, c.y, 55, 110); c.legs = Math.random() < .5 ? 2 : 1; c.wt = 0; c.mt = 30; }
+
+  // A stroll, now and then, while the line waits: off at an amble, a stop to sit or look about, perhaps a bit further,
+  // then back the same unhurried way. If its person sets off, it drops all that and hurries after them.
+  if (c.mode === 'stroll' || c.mode === 'back') {
+    if (o.walking || c.mt <= 0) { c.mode = 'follow'; c.cd = 6; }
+    else if (c.mode === 'back') { [tx, ty] = home; sp = Math.min(20, dh * 3); stride = 9; if (dh < 6) { c.mode = 'follow'; c.cd = 8; } }
+    else if (c.wt > 0) { // a pause on the way
+      c.wt -= dt; sit = c.rest;
+      if (c.wt <= 0) { if (--c.legs > 0) c.sg = spot(c.x, c.y, 35, 70); else c.mode = 'back'; }
+    } else {
+      [tx, ty] = c.sg; sp = 18; stride = 9;
+      if (Math.hypot(tx - c.x, (ty - c.y) / VY) < 3) { c.wt = rnd(1.8, 4); c.rest = Math.random() < .5 ? 1 : 0; c.tpsi = c.psi + rnd(-1.4, 1.4); }
+    }
+  }
 
   if (c.mode === 'standoff') { puff = 1; c.vx *= .5; if (d) c.tpsi = Math.atan2((d.y - c.y) / VY, d.x - c.x); if (c.mt <= 0) { c.mode = 'sit'; c.mt = rnd(2, 4); } }
   if (c.mode === 'swat') { if (d) c.tpsi = Math.atan2((d.y - c.y) / VY, d.x - c.x); if (c.mt <= 0) { c.mode = 'sit'; c.mt = rnd(2, 4); } }
@@ -935,11 +979,12 @@ function shadow(rx) { // a hatched patch of ground
   for (let x = -rx - 4; x < rx; x += 1.9) line([[x, 2.3], [x + 3.6, -2.3]], .42, .05);
   ctx.restore();
 }
-function speak(x, y, text, away = 0) { // a tick up from the head, the words on top; leans away from a balloon
+function speak(x, y, text, away = 0) { // a tick straight up from the head, the words on top; beside a balloon, they sit off to the other side
   pen(text.length * 13 + Math.floor(x));
-  const tx = x + away * 7;
-  line([[x, y], [tx + .2, y - 6.5]], .6, .05);
-  handText(text, tx, y - 10, Math.max(6, 9.5 / U));
+  const size = Math.max(6, 9.5 / U); ctx.font = `600 ${size}px ${FONT}`;
+  const tx = x + away * Math.max(0, ctx.measureText(text).width / 2 - 2.5); // the tick stays under the first (or last) letter
+  line([[x, y - 2], [x + .15, y - 13]], .6, .05);
+  handText(text, tx, y - 16.5, size);
 }
 
 // ---------- the queue ----------
@@ -1278,7 +1323,8 @@ function behave(m, dt) {
 function step(dt) {
   time += dt;
   const still = O.wander > 0 && ptrPx && !auto.on && performance.now() - ptrT > O.wander * 1000;
-  if (still && !roam) startRoam(); else if (!still && roam) endRoam();
+  if (!paused) { if (still && !roam) startRoam(); else if (!still && roam) endRoam(); } // paused: whatever they're doing, they stay put
+  if (paused && roam) { for (const m of members) { move(m, 0, 0, dt); behave(m, dt); } return animals(dt); }
   if (roam) { roamStep(dt); for (const m of members) behave(m, dt); return animals(dt); }
   let tgt = ptrPx && [ptrPx[0] / U, ptrPx[1] / U];
   if (auto.on) {
@@ -1286,6 +1332,7 @@ function step(dt) {
     if (auto.wait <= 0 && !auto.go) auto.go = [rnd(Wu * .2, Wu * .8), rnd(Hu * .35, Hu * .85)];
     tgt = auto.go;
   }
+  if (paused) tgt = null;
   if (tgt && (!lastTgt || Math.hypot(tgt[0] - lastTgt[0], tgt[1] - lastTgt[1]) > 6)) { lastTgt = tgt.slice(); calm = 0; } else calm += dt;
   const L = lead;
   let dvx = 0, dvz = 0;
@@ -1299,7 +1346,7 @@ function step(dt) {
   move(L, dvx, dvz, dt);
   L.x = clamp(L.x, 10, Wu - 10); L.y = clamp(L.y, TOP, Hu - 8);
   const last = trail[trail.length - 1];
-  if (dist(last, [L.x, L.y]) > 1.5) trail.push([L.x, L.y]);
+  if (dist(last, [L.x, L.y]) > 1.5) { odo += gd(last, [L.x, L.y]); trail.push([L.x, L.y]); }
   while (trail.length > (N + 6) * GAP + 60) trail.shift();
 
   const B = colliders();
@@ -1330,6 +1377,7 @@ function animals(dt) { // and everything else that goes on round the people
   birdStep(dt);
   windStep(dt);
   looseStep(dt);
+  footprints(dt);
   director(dt);
   collide(dt);
 
@@ -1348,6 +1396,7 @@ function draw() {
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   ctx.lineCap = ctx.lineJoin = 'round';
   drawGust(false);
+  drawSteps();
   all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e));
   for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) leash(m); // nobody to hold a lead: the dog just trots along
   birds.filter(b => b.z && b.state !== 'ground' && b.state !== 'wait' && b.state !== 'crouch').forEach(drawBird);
@@ -1431,6 +1480,60 @@ function director(dt) {
   }
 }
 
+// ---------- footprints ----------
+// A faint trail that fades. Not everyone leaves one, or the ground would fill up: the line walks in its own footsteps,
+// so the one at the front lays the trail for all of them, and it stays until the back of the line has walked over it.
+// Then it fades. Wandering off, whoever leads each group leaves one. A dog or a cat leaves paw prints only when it's
+// off on its own; with nobody out, the animal at the front of the parade lays the trail.
+const STEPS = 3.2; // seconds a footprint lasts
+let steps = [], odo = 0; // odo: how far the front of the line has come, along its own trail
+function makers() {
+  const out = [];
+  if (roam) { for (const g of roam.groups) if (!g.who[0].ghost) out.push(g.who[0]); }
+  else out.push(lead.ghost ? lead.dog || lead.cat : lead);
+  for (const m of members) {
+    if (m.dog && m.dog.state !== 'lead') out.push(m.dog);
+    if (m.cat && !m.cat.perch && gdist(m.cat, m.cat.owner) > 30) out.push(m.cat);
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+function footprints(dt) {
+  const back = odo - members[N - 1].tdist - 6; // the back of the line has walked over everything laid before this
+  for (const s of steps) if (s.at == null || roam || s.at <= back) s.t += dt;
+  steps = steps.filter(s => s.t < STEPS);
+  let at = null;
+  const put = (e, F, Lt, r) => { const C = Math.cos(e.psi), S = Math.sin(e.psi); steps.push({ x: e.x + F * C - Lt * S, y: e.y + (F * S + Lt * C) * VY, psi: e.psi, r, t: 0, at }); };
+  const front = !roam && (lead.ghost ? lead.dog || lead.cat : lead);
+  for (const e of makers()) {
+    at = e === front ? odo : null;
+    const go = e.walking && !e.z;
+    if (e.kind === 'person') { // a print where each foot comes down: just as the phase wraps for one leg, or passes half for the other
+      const p = e.ph, q = e.pph == null ? p : e.pph; e.pph = p;
+      const side = !go ? 0 : q > p ? 1 : q < .5 && p >= .5 ? -1 : 0;
+      if (!side) continue;
+      const sc = e.kid ? .76 * e.h : e.h, [th, kn] = gait(0, e.wk, e.gt);
+      put(e, Math.sin(th) * 8.4 * sc + Math.sin(th - kn) * 8.2 * sc + 1.3 * sc, side * 2.2 * sc * Math.min(1.1, e.w), -sc); // r < 0: a shoe
+    } else { // paws: a diagonal pair every half stride, the way a trot falls
+      e.pd = go ? (e.pd || 0) + Math.hypot(e.vx, e.vz) * dt : 0;
+      if (e.pd < e.str * .5) continue;
+      e.pd = 0; e.pside = -(e.pside || 1);
+      const k = e.kind === 'dog' ? DOGS : CATS * .8;
+      put(e, 2.6 * k, e.pside * 1.3 * k, .5 * k); put(e, -1.8 * k, -e.pside * 1.3 * k, .5 * k);
+    }
+  }
+  if (steps.length > 400) steps.splice(0, steps.length - 400);
+}
+function drawSteps() { // pressed into the ground, so drawn flat: along the way they were going, squashed by the view
+  ctx.fillStyle = INK;
+  for (const s of steps) {
+    const u = s.t / STEPS, C = Math.cos(s.psi), S = Math.sin(s.psi), k = Math.abs(s.r);
+    ctx.save(); ctx.globalAlpha = .42 * (1 - u) * (1 - u * .4); ctx.translate(s.x, s.y); ctx.transform(C, S * VY, -S, C * VY, 0, 0);
+    ctx.beginPath();
+    if (s.r < 0) { ctx.ellipse(1.1 * k, 0, 1.5 * k, 1 * k, 0, 0, 7); ctx.ellipse(-1.4 * k, 0, .85 * k, .8 * k, 0, 0, 7); } // a sole and a heel
+    else ctx.ellipse(0, 0, k, k * .9, 0, 0, 7);
+    ctx.fill(); ctx.restore();
+  }
+}
 // ---------- input ----------
 function hit(x, y) {
   const c = all().filter(m => Math.abs(x - m.x) < (m.kind === 'person' ? 7 : 9) && y > m.y - m.z + m.top && y < m.y + 3);
@@ -1445,6 +1548,11 @@ function poke(m) {
 }
 // The canvas never takes a click: it only listens to the page, so links, buttons and scrolling work as before
 const ignored = el => el && el.closest && el.closest('[data-cursor-ignore]'); // the cursor over these doesn't lead them
+let paused = false;
+function pause(on) { // the site's menu is open, say: they stop where they are, and set off again at the next move of the cursor
+  paused = !!on;
+  if (!paused && ptrPx && lead) { ptrPx = [lead.x * U, lead.y * U]; ptrT = performance.now(); }
+}
 function follow(x, y) { ptrPx = [x, y]; ptrT = performance.now(); if (auto) auto.on = false; }
 function fade(el) { // over a text field (or anything the site picks), the line fades back
   const sel = [O.fadeOverFields ? FIELDS : '', O.fadeOver].filter(Boolean).join(', ');
@@ -1464,8 +1572,38 @@ const on = {
 };
 function look() { // the canvas's own style: how see-through, and which layer
   if (!cv) return;
-  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:block;transition:opacity .35s;'
+  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:' + (hidden ? 'none' : 'block') + ';transition:opacity .35s;'
     + 'z-index:' + (O.layer === 'behind' ? -1 : 2147483000) + ';opacity:' + clamp(+O.opacity, 0, 1) * (faded ? .12 : 1);
+}
+
+// ---------- an off switch ----------
+// A small button in a corner, so anyone who'd rather not have company can send them home, and call them back.
+// It remembers, on that site. Hidden, nothing is drawn and nothing runs.
+let sw = null, hidden = false;
+const SWKEY = 'cursor-and-co-off';
+function switchOn() {
+  if (sw) { sw.remove(); sw = null; }
+  const at = O.preview ? 'none' : String(O.toggle || 'none'); // only on someone's own site: never on the playground
+  if (at === 'none' || at === 'false') { if (hidden) hide(false); return; }
+  const [v, h] = at.split('-');
+  sw = document.createElement('button'); sw.type = 'button'; sw.className = 'cursor-and-co-switch'; sw.setAttribute('data-cursor-ignore', '');
+  sw.style.cssText = `position:fixed;${v === 'top' ? 'top' : 'bottom'}:14px;${h === 'left' ? 'left' : 'right'}:14px;z-index:2147483001;width:30px;height:30px;`
+    + 'padding:0;margin:0;border:0;background:none;box-shadow:none;cursor:pointer;opacity:.45;transition:opacity .2s;-webkit-tap-highlight-color:transparent;';
+  sw.onpointerenter = () => { sw.style.opacity = 1; }; sw.onpointerleave = () => { sw.style.opacity = .45; };
+  sw.onclick = () => hide(!hidden, true);
+  document.body.appendChild(sw); paintSwitch();
+}
+function paintSwitch() { // a little bald face in one fine line, like the playground's own icons; crossed out while they're away
+  if (!sw) return;
+  const slash = hidden ? `<path d="M8.6 8.6l12.8 12.8" stroke="${PAPER}" stroke-width="3.4"/><path d="M8.6 8.6l12.8 12.8"/>` : '';
+  sw.innerHTML = `<svg viewBox="0 0 30 30" width="30" height="30" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round" style="display:block"><circle cx="15" cy="15" r="8"/><circle cx="12.2" cy="15" r=".7" fill="${INK}" stroke="none"/><circle cx="17.8" cy="15" r=".7" fill="${INK}" stroke="none"/><path d="M13.2 18.3q1.8 1.2 3.6 0"/>${slash}</svg>`;
+  const label = hidden ? 'Bring the little people back' : 'Send the little people home';
+  sw.setAttribute('aria-label', label); sw.title = label; sw.setAttribute('aria-pressed', String(hidden));
+}
+function hide(on, remember) {
+  hidden = !!on;
+  if (remember) try { localStorage.setItem(SWKEY, hidden ? '1' : ''); } catch (e) {}
+  look(); paintSwitch();
 }
 
 // ---------- loop ----------
@@ -1478,7 +1616,7 @@ function resize() { // the line stays where it is on screen: a phone's address b
 let then = 0;
 function frame(now) {
   const dt = clamp((now - then) / 1000, 0, .05); then = now;
-  step(dt); draw();
+  if (!hidden) { step(dt); draw(); }
   raf = requestAnimationFrame(frame);
 }
 function colours() { INK = INK_ = O.ink || DEFAULTS.ink; PAPER = O.paper || DEFAULTS.paper; makeDry(); }
@@ -1499,7 +1637,8 @@ function start(opts) {
   ctx = cv.getContext('2d');
   document.body.appendChild(cv); look();
   for (const k in on) addEventListener(k, on[k], { passive: true });
-  resize(); colours(); build();
+  try { hidden = !!localStorage.getItem(SWKEY); } catch (e) {}
+  resize(); colours(); build(); switchOn(); look();
   running = true; then = performance.now(); raf = requestAnimationFrame(frame);
   return api;
 }
@@ -1508,7 +1647,8 @@ function set(opts) { // change settings while it runs; the line only re-forms fo
   if (!running) return api;
   GAP = +O.gap; SPEED = 44 * O.speed;
   const ch = k => JSON.stringify(old[k]) !== JSON.stringify(O[k]);
-  if (ch('ink') || ch('paper') || ch('texture')) colours();
+  if (ch('ink') || ch('paper') || ch('texture')) { colours(); paintSwitch(); }
+  if (ch('toggle')) switchOn();
   look();
   const was = ch('size') ? resize() : U, k = was / U;
   if (k !== 1 || ['people', 'first', 'line', 'gap', 'dog', 'cat', 'balloon'].some(ch)) build({ x: lead.x * k, y: lead.y * k, psi: lead.psi });
@@ -1519,6 +1659,7 @@ function stop() {
   running = false; cancelAnimationFrame(raf);
   for (const k in on) removeEventListener(k, on[k]);
   cv.remove(); cv = ctx = null;
+  if (sw) { sw.remove(); sw = null; }
   return api;
 }
 function portrait(c, id) { // id: one of the cast, or a whole spec // one of the cast, standing still, drawn into a small canvas of its own
@@ -1555,7 +1696,7 @@ function stage(c, spec) {
   [ctx, gust, INK_] = keep; time = T;
 }
 
-const api = { start, set, stop, portrait, stage, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
+const api = { pause, start, set, stop, portrait, stage, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
   spec: specOf, walks: Object.keys(WALKS), cast: CAST, defaults: Object.assign({}, DEFAULTS), get options() { return Object.assign({}, O); } };
 window.CursorAndCo = api;
 api.source = '(' + cursorAndCo + ')();\n';

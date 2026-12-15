@@ -202,7 +202,7 @@ const pick = (id, label) => `<div class="row two"><span>${label}</span><span cla
 const rule = { html: '<hr>' };
 const INKS = ['#1a1817', '#2c3e66', '#7a2e2a', '#2f5040', '#6b5640', '#8a8580'];
 const dots = (key, label, list) => ({ html: `<div class="row two"><span>${label}</span><span class="dots" data-dots="${key}">${list.map(c => `<button class="dot" data-c="${c}" style="--c:${c}" aria-label="${label} ${c}"></button>`).join('')}<label class="dot more" aria-label="Any ${label.toLowerCase()} colour">+<input type="color" id="c-${key}" value="${opts[key]}"></label></span></div>` });
-const CHOICES = { devices: [['all', 'Mouse and touch'], ['mouse', 'Mouse only'], ['touch', 'Touch only']], layer: [['top', 'On top'], ['behind', 'Behind content']] };
+const CHOICES = { devices: [['all', 'Mouse and touch'], ['mouse', 'Mouse only'], ['touch', 'Touch only']], layer: [['top', 'On top'], ['behind', 'Behind content']], toggle: [['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-right', 'Top right'], ['top-left', 'Top left'], ['none', 'None']] };
 const choose = (key, label) => ({ html: pick('opt-' + key, label) });
 const PAGES = {
   line: [
@@ -221,6 +221,7 @@ const PAGES = {
   more: [
     choose('devices', 'Devices'),
     choose('layer', 'Layer'),
+    choose('toggle', 'Off switch'),
     { html: `<div class="row two"><label for="c-fadeOver">Fade over</label><input type="text" id="c-fadeOver" placeholder="nav, .hero" spellcheck="false"></div>` },
     checks([['fadeOverFields', 'Text fields'], ['reducedMotion', 'Reduce motion']], 'duo'),
   ],
@@ -358,6 +359,7 @@ document.querySelector('.tabs').addEventListener('click', e => {
 const POPS = [[panel, gear], [about, infoBtn], [code, codeBtn]];
 function reveal(which) { // which: a popover, or null for none
   for (const [p, b] of POPS) { const on = p === which; p.classList.toggle('open', on); b.setAttribute('aria-expanded', on); }
+  Q.pause(!!which); // while a menu's open, the line stands still
   if (which === panel && page === 'people') drawCast();
 }
 for (const [p, b] of POPS) b.addEventListener('click', () => reveal(p.classList.contains('open') ? null : p));
