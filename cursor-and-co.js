@@ -744,6 +744,10 @@ function spawnBird(near) {
   const from = Math.random() < .5 ? 1 : -1, x0 = from > 0 ? Wu + 30 : -30;
   const sizes = pickM([[2], [3], [3], [4], [3, 4], [2, 3], [4, 3], [3, 2], [2, 2]]);
   birds = [];
+  // A touch of depth: the page is a ground seen from a little above, so a bird that lands further back than the
+  // line (higher up the page) is drawn a little smaller, one that lands in front a little bigger. Set once, as it comes in.
+  const seen = members.filter(m => !m.ghost), refY = seen.length ? seen.reduce((t, m) => t + m.y, 0) / seen.length : near.y;
+  const depth = y => clamp(1 + (y - refY) * .004, .78, 1.12);
   let spot = { x: clamp(near.x + rnd(55, 120) * (Math.random() < .5 ? -1 : 1), 40, Wu - 40), y: clamp(near.y + rnd(5, 50), Hu * .3, Hu - 25) };
   sizes.forEach((n, g) => {
     if (g) spot = { x: clamp(spot.x + rnd(70, 150) * (Math.random() < .5 ? -1 : 1), 40, Wu - 40), y: clamp(spot.y + rnd(-40, 40), Hu * .3, Hu - 25) };
@@ -751,7 +755,7 @@ function spawnBird(near) {
     for (let i = 0; i < n; i++) {
       const lx = spot.x + (i ? rnd(-15, 15) : 0), ly = spot.y + (i ? rnd(-7, 7) : 0), bx0 = x0 + from * rnd(0, 25), face = lx > bx0 ? 1 : -1;
       const ax = lx - face * rnd(9, 13); // where the approach ends and the flare begins, just short of the spot
-      birds.push({ kind: 'bird', g, x: bx0, y: ly, z: 0, state: 'in', x0: bx0, y0: ly - rnd(10, 40), z0: rnd(70, 110), ax, x1: lx, y1: ly, z1: 0,
+      birds.push({ kind: 'bird', k: depth(ly), g, x: bx0, y: ly, z: 0, state: 'in', x0: bx0, y0: ly - rnd(10, 40), z0: rnd(70, 110), ax, x1: lx, y1: ly, z1: 0,
         face, t: rnd(.3, 1.4), life: life + rnd(0, 1), hop: 0, ph: R() * 4, pitch: 0, fast: false, legs: false, settle: 0,
         dur: Math.max(1.3, Math.abs(ax - bx0) / 130), s: -(delay + i * rnd(.15, .35)) / Math.max(1.3, Math.abs(ax - bx0) / 130) });
     }
@@ -805,12 +809,21 @@ function birdStep(dt) {
   birds = birds.filter(b => !b.gone);
   bird = birds.find(b => b.state === 'ground') || birds[0] || null;
 }
+function birdShadow(b, i) { // a little hatched shadow on the ground under each bird. High up it's faint and spread;
+  // as the bird comes down it gathers and darkens under it, and meets its feet as it lands, so the eye sees where it will touch down
+  const h = Math.max(0, b.z), a = Math.max(0, 1 - h / 110) ** 1.6;
+  if (a < .04) return;
+  pen(311 + i); // the same hatching every frame, so it doesn't shimmer
+  ctx.save(); ctx.translate(b.x + b.face * .3, b.y); ctx.scale(1.3 * (b.k || 1), 1.3 * (b.k || 1)); ctx.globalAlpha = .8 * a;
+  shadow(2.6 + h * .035);
+  ctx.restore();
+}
 function drawBird(b) { // a plump little bird: white body, black cap and tail, a wing that flaps
   const flying = b.state === 'in' || b.state === 'flare' || b.state === 'out', glide = flying && b.glide;
   const f = Math.floor(time * (b.fast ? 30 : 18) + b.ph) % 4, flap = glide ? 1.1 : b.fast ? [-1.15, -.3, .7, -.3][f] : [-1, 0, 1, 0][f]; // braking beats are big and high
   const peck = !flying && !b.hop && !b.settle && b.state !== 'crouch' && Math.sin(time * 6 + b.x) > .6;
   pen(77 + (flying ? f : peck ? 1 : 0));
-  ctx.save(); ctx.translate(b.x, b.y); ctx.scale(1.3, 1.3);
+  ctx.save(); ctx.translate(b.x, b.y); ctx.scale(1.3 * (b.k || 1), 1.3 * (b.k || 1));
   if (!flying) { const sq = b.state === 'crouch' ? .7 : b.settle > .2 ? .5 : 0; // crouching to jump, or knees giving as it lands
     line([[-.3, -1.3 + sq], [-.5, 0]], .55, 0); line([[.8, -1.3 + sq], [1, 0]], .55, 0); ctx.translate(0, -.4 + sq); }
   ctx.translate(0, -b.z); ctx.scale(b.face, 1);
@@ -1453,6 +1466,7 @@ function draw() {
   ctx.lineCap = ctx.lineJoin = 'round';
   drawGust(false);
   drawSteps();
+  birds.forEach(birdShadow);
   all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e));
   for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) leash(m); // nobody to hold a lead: the dog just trots along
   birds.filter(b => b.z && b.state !== 'ground' && b.state !== 'wait' && b.state !== 'crouch').forEach(drawBird);
