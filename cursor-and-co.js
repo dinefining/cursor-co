@@ -344,13 +344,30 @@ function inkPerson(m) {
   // it passes: the whole hem swings a little with the stride, and a leg striding out stretches it forward and lifts it
   // a touch over the knee. A long coat, reaching further down the thigh, gets pushed about the most.
   const rF = 4 * sc * (m.long ? 1.15 : 1), rL = 5.3 * sc * w * (m.long ? 1.1 : 1), wx = wl * (m.long ? 1.8 : .7), ring_ = [];
-  const push = L.map(l => { const t = l.kY > .5 ? clamp((hem - hipY) / l.kY, 0, 1) : 1, F = l.kF * t; return { Lt: l.side * lat, F, out: Math.max(0, Math.abs(F) + 1.7 * sc - rF * .85) * Math.sign(F) }; });
+  // The cloth answers the knees a beat late: it follows a softened copy of where each knee is, so it sways rather than snaps.
+  const dtc = clamp(time - (m.ct == null ? time : m.ct), 0, .1); m.ct = time;
+  if (!m.kFl || m.kFl.length !== L.length) m.kFl = L.map(l => l.kF);
+  L.forEach((l, i) => { m.kFl[i] += (l.kF - m.kFl[i]) * Math.min(1, dtc * 11); });
+  const give = m.long ? .55 : .3; // how far the hem goes with the knee
+  // The swing follows the knee a beat late, but the cover doesn't: wherever the leg reaches between the hip and the hem
+  // right now (the knee, if it's lifted above the hem; or the shin, where it crosses the hem), the cloth is already out past it.
+  const dh = hem - hipY;
+  const reach = l => {
+    const atHem = l.kY >= dh ? l.kF * dh / Math.max(.5, l.kY) : l.kF + (l.aF - l.kF) * clamp((dh - l.kY) / Math.max(.5, l.aY - l.kY), 0, 1);
+    const far = l.kY < dh ? [l.kF, atHem] : [atHem];
+    return far.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a);
+  };
+  const push = L.map((l, i) => {
+    const t = l.kY > .5 ? clamp(dh / l.kY, 0, 1) : 1, F = m.kFl[i] * t, r = reach(l), Lt = l.side * lat;
+    const kc = Math.max(.5, Math.exp(-((Lt / (rL * .65)) ** 2))); // the leg is a little off the middle, so push harder to cover it
+    return { Lt, F, out: Math.max(0, (Math.abs(r) + 2.4 * sc - rF * .85 - Math.abs(F) * give * Math.sign(F) * Math.sign(r)) / kc) * Math.sign(r) };
+  });
   for (let i = 0; i < 24; i++) {
     const a = i / 24 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), Lt = rL * sa;
     let F = rF * ca, lift = 0;
     for (const q of push) {
       const k = Math.exp(-(((Lt - q.Lt) / (rL * .65)) ** 2));
-      F += (q.F * .3 + q.out * Math.max(0, ca * Math.sign(q.out))) * k;
+      F += (q.F * give + q.out * Math.max(0, ca * Math.sign(q.out))) * k;
       lift += Math.abs(q.out) * Math.max(0, ca * Math.sign(q.out)) * k * .35;
     }
     ring_.push({ x: F * C - Lt * S + wx, y: hem - lift + (F * S + Lt * C) * VY * .22, d: F * S + Lt * C });
@@ -358,7 +375,10 @@ function inkPerson(m) {
   let iR = 0, iL = 0; ring_.forEach((p, i) => { if (p.x > ring_[iR].x) iR = i; if (p.x < ring_[iL].x) iL = i; });
   const arc = dir => { const o = []; for (let i = iR; ; i = (i + dir + 24) % 24) { o.push(ring_[i]); if (i === iL) return o; } };
   const A1 = arc(1), A2 = arc(-1), near = A1[A1.length >> 1].d >= A2[A2.length >> 1].d ? A1 : A2; // the half of the hem nearer to you: right round to left
-  const coat = [[tx - wS + 1.1, sy - .7 + ty], [tx, sy - 1.2 + ty], [tx + wS - 1.1, sy - .7 + ty], [tx + wS + .2, sy + 2.6 + ty * .9], ...near.map(p => [p.x, p.y]), [tx - wS - .2, sy + 2.6 + ty * .9]];
+  // The sides hinge at the hips: above them the coat sits on the body and stays put; below, the cloth goes where the hem goes.
+  // A long coat has a lot of cloth below the hips, so it bends a lot; a short one ends near them, so it barely bends at all.
+  const fH = clamp((hipY - sy - 2.6) / Math.max(1, hem - sy - 2.6), 0, 1), hipAt = side => (tx + side * (wS + .2)) * (1 - fH) + (side * wH + wx) * fH;
+  const coat = [[tx - wS + 1.1, sy - .7 + ty], [tx, sy - 1.2 + ty], [tx + wS - 1.1, sy - .7 + ty], [tx + wS + .2, sy + 2.6 + ty * .9], [hipAt(1), hipY + ty * (1 - fH) * .9], ...near.map(p => [p.x, p.y]), [hipAt(-1), hipY + ty * (1 - fH) * .9], [tx - wS - .2, sy + 2.6 + ty * .9]];
   shape(coat, m.coat); coatPts = coat;
   if (m.coat === 'w' && S > .25) { const a = P3(up(sy + 1.5) + 3.2 * sc, 0, sy + 1.5), b = P3(3.6 * sc, 0, hem); line([a, b], .6); }
   if (m.bag === 'back' && S > .2) { if (m.coat === 'k') INK_ = PAPER; for (const s2 of [-1, 1]) line([P3(up(sy) + .4, s2 * 2.2 * sc * w, sy + .2), P3(up(sy + 3) + 1.9 * sc, s2 * 2.7 * sc * w, sy + 3.2 * sc), P3(1.2 * sc, s2 * 3.5 * sc * w, sy + 6.2 * sc)], .8, .03); INK_ = INK; } // straps from the front: over the shoulder and down under the arm
@@ -440,6 +460,25 @@ function makeDog(id, owner) {
   return { id, kind: 'dog', owner, fill: pick(['w', 'w', 'k']), x: owner.x + 6, y: owner.y + 6, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
     z: 0, jv: 0, say: null, top: -25, t: 0, off: [8, 7], sniff: 0, cool: 0, shove: 0, phase: R() * 3, state: 'lead', mode: null, cool2: 2, mt: 0, goal: null, sitFor: 0, sitA: 0, shk: 0, lieFor: 0, lieA: 0, lieT: 0, str: 13 };
 }
+// A paw on the ground stays on that spot of ground until it lifts: whatever the body does meanwhile (turns, speeds up,
+// slows, gets tugged) moves the leg, never the paw. In the air it travels from where it left to where it will land.
+// Works in ground units; k is the animal's drawing scale. Gives back the paw in the animal's own frame: [forward, side].
+function plant(a, i, p, F0, Lt, X, k) {
+  const P = a.paws || (a.paws = []), C_ = Math.cos(a.psi), S_ = Math.sin(a.psi), ax = a.x, az = a.y / VY;
+  const toW = (F, L) => [ax + (F * C_ - L * S_) * k, az + (F * S_ + L * C_) * k];
+  const toL = w => { const dx = (w[0] - ax) / k, dz = (w[1] - az) / k; return [dx * C_ + dz * S_, -dx * S_ + dz * C_]; };
+  let s = P[i];
+  if (p < .5) { // down
+    if (!s || !s.down) s = P[i] = { down: true, w: toW(F0 + X * (1 - 4 * p), Lt) };
+    let [F, L] = toL(s.w);
+    const reach = 2 * X + 3.4; // a leg can only stretch so far: past that, the paw is picked up early, not dragged
+    if (Math.abs(F - F0) > reach || Math.abs(L - Lt) > 4.2) { s.w = toW(clamp(F, F0 - reach, F0 + reach), clamp(L, Lt - 4.2, Lt + 4.2)); [F, L] = toL(s.w); }
+    return [F, L];
+  }
+  if (!s || s.down) s = P[i] = { down: false, from: s ? s.w : toW(F0 - X, Lt) };
+  const q = (p - .5) * 2, e = q * q * (3 - 2 * q), to = toW(F0 + X, Lt); // lands where a step of this length puts it
+  return toL([s.from[0] + (to[0] - s.from[0]) * e, s.from[1] + (to[1] - s.from[1]) * e]);
+}
 function drawDog(d) { // a small round dog: big head, floppy ears, stubby legs, a stub of a tail
   pen(d.id * 613 + Math.floor(time * 7 + d.phase));
   ctx.save(); ctx.translate(d.x, d.y); ctx.scale(DOGS, DOGS); shadow(5.5); ctx.translate(0, -d.z);
@@ -465,11 +504,13 @@ function drawDog(d) { // a small round dog: big head, floppy ears, stubby legs, 
     let fF, fy;
     if (p < .5) { fF = F0 + X * (1 - 4 * p); fy = 0; }
     else { const q = (p - .5) * 2, q2 = q * q, q3 = q2 * q, v = -2 * X; fF = F0 - X * (2 * q3 - 3 * q2 + 1) + v * (q3 - 2 * q2 + q) + X * (3 * q2 - 2 * q3) + v * (q3 - q2); fy = -Math.sin(Math.PI * q) * (1.3 + run * 1.3) * on; }
+    let fL = Lt;
+    if (sa < .2 && la < .2 && !stare && !d.z) [fF, fL] = plant(d, (front ? 0 : 2) + (side > 0 ? 0 : 1), p, F0, Lt, X, DOGS); else d.paws = null;
     fF += front ? 0 : 1.9 * sa; // sitting, the back paws tuck in under the chest
     if (la) { fF += (F0 + (front ? 3.8 : 1.3) - fF) * la; fy *= 1 - la; } // lying: front paws out in front, back legs folded under
     if (stare && front && side * C >= -.05) { fF = F0 + 1.8; fy = -3; } // one paw up
-    const top = P3(F0, Lt + (front ? bL : rL) * .7, (front ? ch : rump) + .2), foot = P3(fF, Lt * (front ? 1 : 1 + .45 * la), fy - .5), mid = [(top[0] + foot[0]) / 2, (top[1] + foot[1]) / 2];
-    legs.push({ dep: F0 * S + Lt * C, P: [path(jit(limbPts(top, mid, foot, 2.7, 2.2), .05), true), path(jit(ellipsoid(fF + .45, Lt, fy - .5, 1.25, .95, .6), .02), true)] });
+    const top = P3(F0, Lt + (front ? bL : rL) * .7, (front ? ch : rump) + .2), foot = P3(fF, fL * (front ? 1 : 1 + .45 * la), fy - .5), mid = [(top[0] + foot[0]) / 2, (top[1] + foot[1]) / 2];
+    legs.push({ dep: F0 * S + Lt * C, P: [path(jit(limbPts(top, mid, foot, 2.7, 2.2), .05), true), path(jit(ellipsoid(fF + .45, fL, fy - .5, 1.25, .95, .6), .02), true)] });
   }
   legs.sort((a, b) => a.dep - b.dep);
   // tail: a short stub that wags; held straight out when it's staring something down
@@ -567,9 +608,10 @@ function catStep(c, dt) {
   c.mt -= dt; c.cd = Math.max(0, c.cd - dt); c.swat = Math.max(0, c.swat - dt);
   if (c.say) { c.say.t -= dt; if (c.say.t <= 0) c.say = null; }
   let tx = c.x, ty = c.y, sp = 0, sit = 0, lie = 0, puff = 0, crouch = 0, stride = 11;
-  const Co = Math.cos(o.psi), So = Math.sin(o.psi), home = [o.x - 9 * Co - c.side * 5 * So, o.y + (-9 * So + c.side * 5 * Co) * VY], dh = Math.hypot(home[0] - c.x, (home[1] - c.y) / VY);
+  // With no people, the cat is the one being followed along: its spot is right where its unseen person is, on the cursor's trail
+  const Co = Math.cos(o.psi), So = Math.sin(o.psi), home = o.ghost ? [o.x, o.y] : [o.x - 9 * Co - c.side * 5 * So, o.y + (-9 * So + c.side * 5 * Co) * VY], dh = Math.hypot(home[0] - c.x, (home[1] - c.y) / VY);
   const settled = ['sit', 'wash', 'lie', 'weave'].includes(c.mode);
-  if (settled && o.walking && dh > 16) c.mode = 'follow'; // it lets you get a little way off before it bothers
+  if (settled && o.walking && dh > (o.ghost ? 3 : 16)) c.mode = 'follow'; // it lets you get a little way off before it bothers
   if (c.mode === 'perch') {
     const p = c.perch, [px, py, pz] = shoulder(p, c);
     c.pa = Math.min(1, c.pa + dt / .4);
@@ -580,7 +622,7 @@ function catStep(c, dt) {
     return;
   }
   if (c.mode === 'follow') {
-    [tx, ty] = home; sp = dh > 45 ? 150 : Math.min(SPEED * 1.3, dh * 3); stride = dh > 45 ? 22 : 11;
+    [tx, ty] = home; sp = dh > 45 ? 150 : Math.min(SPEED * (o.ghost ? 1.8 : 1.3), dh * (o.ghost ? 5 : 3)); stride = dh > 45 ? 22 : 11;
     if (dh < 2 && !o.walking) {
       const r = Math.random();
       if (r < .3) { c.mode = 'sit'; c.mt = rnd(3, 6); }
@@ -661,7 +703,7 @@ function catStep(c, dt) {
   c.str = stride;
   move(c, vx, vz, dt, stride);
   c.x = clamp(c.x, 10, Wu - 10); c.y = clamp(c.y, TOP - 6, Hu - 6);
-  ease(c, 'psi', c.tpsi, 60, dt); c.psiV = clamp(c.psiV, -8, 8);
+  ease(c, 'psi', c.tpsi, 60, dt); c.psiV = clamp(c.psiV, -8, 8); if (!c.perch) pivot(c, dt, 3.5);
   const to = (k, v, r) => { c[k] += (v - c[k]) * Math.min(1, dt * r); };
   to('sitA', sit && !c.walking ? 1 : 0, 5); to('lieA', lie && !c.walking ? 1 : 0, 3); to('puff', puff, 10); to('crouch', crouch, 6);
   if (c.jv || c.z > 0) { c.jv -= 280 * dt; c.z += c.jv * dt; if (c.z <= 0) { c.z = 0; c.jv = 0; } }
@@ -687,11 +729,13 @@ function drawCat(c) { // a little black cat: big round head, pointed ears, white
     let fF, fy;
     if (p < .5) { fF = F0 + X * (1 - 4 * p); fy = 0; }
     else { const q = (p - .5) * 2, q2 = q * q, q3 = q2 * q, v = -2 * X; fF = F0 - X * (2 * q3 - 3 * q2 + 1) + v * (q3 - 2 * q2 + q) + X * (3 * q2 - 2 * q3) + v * (q3 - q2); fy = -Math.sin(Math.PI * q) * 1.1 * on; }
+    let fL = Lt;
+    if (sa < .2 && !c.z && !c.perch && !(c.swat > 0) && !washing) [fF, fL] = plant(c, (front ? 0 : 2) + (side > 0 ? 0 : 1), p, F0, Lt, X, CATS); else c.paws = null;
     if (!front) fF += 1.5 * sa; // sitting: back feet tucked under
     const nearPaw = front && side === (C >= 0 ? 1 : -1);
     if (nearPaw && c.swat > 0) { const u = Math.sin(Math.PI * (1 - c.swat / .6)); fF = F0 + 3.4 * u; fy = -3.2 * u; }
     if (nearPaw && washing) { fF = hF + .6; fy = hy + 1.6; }
-    const top = P3(F0, Lt * .85, (front ? chestY : rumpY) + .5), foot = P3(fF, Lt, fy - .25);
+    const top = P3(F0, Lt * .85, (front ? chestY : rumpY) + .5), foot = P3(fF, fL, fy - .25);
     legs.push(path(jit(limbPts(top, mid(top, foot), foot, 1.6, 1.3), .04), true));
   }
   // tail: a gentle curve up walking, round the feet sitting, a bottle brush puffed, flat and twitching in a crouch
@@ -1062,6 +1106,9 @@ function build(at) { // at: {x, y, psi} to rebuild a line where it stands; other
     cat: back.filter(m => !m.kid).concat(back.filter(m => m.kid)) };
   for (const k in got) for (const m of order[k]) if (got[k].length < want[k] && !(k === 'cat' ? got.cat.includes(m) || m.with === 'none' : busy.has(m) || m.with)) { got[k].push(m); if (k !== 'cat') busy.add(m); }
   for (const k of ['cat']) if (got[k].length < want[k]) for (const m of order[k]) if (got[k].length < want[k] && !got[k].includes(m) && m.with !== 'none') got[k].push(m); // still short: anyone will do
+  if (nobody) { // no people: each animal walks the line on its own, dogs first, the front one right on the cursor
+    got.dog = members.slice(0, want.dog); got.cat = members.slice(want.dog, want.dog + want.cat);
+  }
   members.forEach(m => { m.balloon = got.balloon.includes(m); });
   got.dog.forEach((o, k) => { o.dog = makeDog(101 + k * 13, o); o.dog.psi = o.dog.tpsi = psi; });
   got.cat.forEach((o, k) => { o.cat = makeCat(o, k); [o.cat.x, o.cat.y] = trailPoint(o.tdist + 9); o.cat.psi = o.cat.tpsi = psi; });
@@ -1201,7 +1248,7 @@ function dogStep(d, dt) {
       else d.off = [rnd(0, 10), rnd(7, 11)];
     }
     if (o.walking || d.state !== 'lead' || d.shk) d.sitFor = d.lieFor = 0; else { d.sitFor = Math.max(0, d.sitFor - dt); d.lieFor = Math.max(0, d.lieFor - dt); }
-    const off = o.walking || d.state === 'return' ? [8, 9 * near] : [d.off[0], d.off[1] * near];
+    const off = o.ghost && (o.walking || d.state === 'return') ? [0, 0] : o.walking || d.state === 'return' ? [8, 9 * near] : [d.off[0], d.off[1] * near]; // with no people, it's the one on the cursor's trail
     tx = o.x + off[0] * c - off[1] * s; ty = o.y + (off[0] * s + off[1] * c) * VY;
     sp = d.state === 'return' ? 125 : SPEED * 1.7;
   }
@@ -1224,12 +1271,12 @@ function dogStep(d, dt) {
   d.x = clamp(d.x, 12, Wu - 12); d.y = clamp(d.y, TOP - 6, Hu - 8);
   if (d.state === 'lead') {
     const lx = d.x - o.x, lz = (d.y - o.y) / VY, ll = Math.hypot(lx, lz); // the lead: never more than 18 away
-    if (ll > 18) { d.x = o.x + lx / ll * 18; d.y = o.y + lz / ll * 18 * VY; }
+    if (ll > 18) { d.x = o.x + lx / ll * 18; d.y = o.y + lz / ll * 18 * VY; } // pulled along: gaitSync() counts the extra steps
     if (o.walking) d.sniff = 0; else d.sniff = Math.max(0, d.sniff - dt);
     if (!d.walking && (o.walking || d.sitA > .3 || d.lieA > .3)) d.tpsi = o.tpsi;
   }
   if (d.state === 'free' && d.mode === 'stare' && bird) d.tpsi = Math.atan2((bird.y - d.y) / VY, bird.x - d.x);
-  ease(d, 'psi', d.tpsi, 40, dt); d.psiV = clamp(d.psiV, -6, 6); // turns round smoothly, never faster than a small dog can
+  ease(d, 'psi', d.tpsi, 40, dt); d.psiV = clamp(d.psiV, -6, 6); pivot(d, dt, 5 * DOGS); // turns round smoothly, never faster than a small dog can
   if (d.state !== 'lead') d.sitFor = d.lieFor = 0;
   d.sitA += ((d.sitFor > 0 && !d.walking ? 1 : 0) - d.sitA) * Math.min(1, dt * (d.sitFor > 0 ? 4 : 9));
   d.lieA += ((d.lieFor > 0 && !d.walking ? 1 : 0) - d.lieA) * Math.min(1, dt * (d.lieFor > 0 ? 2.2 : 8));
@@ -1282,14 +1329,27 @@ function play(d, dt) { // running about: dash somewhere, sniff, spot a bird, fre
 }
 function move(m, dvx, dvz, dt, stride = m.gt ? m.gt.stride : STRIDE) {
   const k = Math.min(1, dt * 9); // the wish to move eases in first, then the body follows it: speed builds and fades on an S-curve
+  const four = m.kind === 'dog' || m.kind === 'cat', want = Math.hypot(dvx, dvz);
+  if (four && want > 4) { // four legs go where the body points: facing well off the way it wants to go, it turns first (on its feet), then sets off
+    const off = wrap(Math.atan2(dvz, dvx) - m.psi), f = clamp((Math.cos(off) + .3) / 1.3, .1, 1);
+    m.tpsi = Math.atan2(dvz, dvx); dvx *= f; dvz *= f;
+  }
   m.ax = (m.ax || 0) + (dvx - (m.ax || 0)) * k; m.az = (m.az || 0) + (dvz - (m.az || 0)) * k;
   m.vx += (m.ax - m.vx) * k; m.vz += (m.az - m.vz) * k;
   m.x += m.vx * dt; m.y += m.vz * VY * dt;
   const s = Math.hypot(m.vx, m.vz);
-  m.wk += (clamp(s / 18, 0, 1) - m.wk) * Math.min(1, dt * 7);
-  m.ph = (m.ph + s * dt / (stride * Math.max(.45, m.wk))) % 1;
+  if (!four) { // four-legged steps are counted from where the animal actually got to: see gaitSync()
+    m.wk += (clamp(s / 18, 0, 1) - m.wk) * Math.min(1, dt * 7);
+    m.ph = (m.ph + s * dt / (stride * Math.max(.45, m.wk))) % 1;
+  }
   m.walking = s > 4;
-  if (s > 7) m.tpsi = Math.atan2(m.vz, m.vx); // a near-stop's direction is mostly noise: don't turn on it
+  if (s > 7 && !(four && want > 4)) m.tpsi = Math.atan2(m.vz, m.vx); // a near-stop's direction is mostly noise: don't turn on it
+}
+function pivot(m, dt, r) { // turning round on the spot is done with the feet: the paws step it round, never a swivel on the ground
+  const tv = Math.abs(m.psiV || 0) * r; // how fast the ends of the body are swinging round
+  if (tv < 1.5 || m.sitA > .5 || m.lieA > .5) return;
+  m.ph = (m.ph + tv * dt / (m.str * .55)) % 1;
+  m.wk = Math.max(m.wk, Math.min(.6, tv / 18));
 }
 function ready(m, wants, dt) { // stood a while? wait your turn, then a short gathering dip before the first step
   if (m.walking) { m.hold = 0; return true; }
@@ -1439,6 +1499,16 @@ function edges(dt) {
     m.rim = (m.rim || 0) + ((m.onDark ? 1 : 0) - (m.rim || 0)) * Math.min(1, dt * 6);
   }
 }
+function gaitSync(dt) { // a dog's or a cat's steps follow the ground it really covered this frame: its own walking, a tug on the lead,
+  // a nudge out of someone's way, all of it. So a paw on the ground and the ground always agree
+  for (const a of all()) if (a.kind === 'dog' || a.kind === 'cat') {
+    if (a.gx == null || dt <= 0) { a.gx = a.x; a.gz = a.y; continue; }
+    const g = Math.hypot(a.x - a.gx, (a.y - a.gz) / VY); a.gx = a.x; a.gz = a.y;
+    if (a.perch || a.z > 0) continue;
+    a.wk += (clamp(g / dt / 18, 0, 1) - a.wk) * Math.min(1, dt * 7);
+    a.ph = (a.ph + g / ((a.str || 12) * Math.max(.45, a.wk))) % 1;
+  }
+}
 function animals(dt) { // and everything else that goes on round the people
   edges(dt);
   for (const m of members) if (m.dog) dogStep(m.dog, dt);
@@ -1449,6 +1519,7 @@ function animals(dt) { // and everything else that goes on round the people
   footprints(dt);
   director(dt);
   collide(dt);
+  gaitSync(dt);
 
   idleAll = lead.walking || roam ? 0 : idleAll + dt;
   if (N > 2 && idleAll > 22 && Math.random() < dt * .05 && !talking()) {
