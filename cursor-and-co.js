@@ -1093,7 +1093,8 @@ function build(at) { // at: {x, y, psi} to rebuild a line where it stands; other
   const psi = at ? at.psi : 0, c = Math.cos(psi), sn = Math.sin(psi);
   lead.x = at ? at.x : 12; lead.y = at ? at.y : Hu * .72;
   trail = [];
-  for (let d = acc + 3 * GAP; d >= 0; d -= 2) trail.push([lead.x - d * c, lead.y - d * sn * VY]);
+  const g1 = Math.hypot(c, sn * VY * .7) || 1; // laid out by the same measure people keep their spacing in (gd), so a line running up or down the page is long enough for everyone
+  for (let D = acc + 3 * GAP; D >= 0; D -= 2) trail.push([lead.x - D / g1 * c, lead.y - D / g1 * sn * VY]);
   members.forEach(m => { [m.x, m.y] = trailPoint(m.tdist); m.psi = m.tpsi = m.psiH = psi; });
   // Up to three each of dogs, cats and balloons, one thing per person. Whoever was handed something gets it first;
   // the rest go to the usual people: balloons to the kids, dogs near the front, cats near the back. 'none' means hands off.
@@ -1203,7 +1204,11 @@ function collide(dt) {
     if (a.own === b.own && (a.e.kind === 'dog' || b.e.kind === 'dog') && (a.e.kind === 'person' || b.e.kind === 'person')) continue; // a dog on its lead may brush its owner; nothing else walks through anyone
     const dx = b.e.x + b.ox - a.e.x - a.ox, dy = (b.e.y + b.oy - a.e.y - a.oy) * RY, d = Math.hypot(dx, dy), o = a.r + b.r - d;
     if (o <= 0) continue;
-    const nx = d > .01 ? dx / d : 1, ny = d > .01 ? dy / d : 0, t = a.w + b.w, ka = o * a.w / t * .5, kb = o * b.w / t * .5;
+    // w is how readily each gives way. Person against person, as set. A cat or a dog against a person: the animal does nearly
+    // all the moving (people are heavy); the person gives only a touch, and if they do, they step it (see below), never slide
+    let wa = a.w, wb = b.w; const pa = a.e.kind === 'person', pb = b.e.kind === 'person';
+    if (pa !== pb) { if (pa) { wa = .06; wb = 1; } else { wa = 1; wb = .06; } }
+    const nx = d > .01 ? dx / d : 1, ny = d > .01 ? dy / d : 0, t = wa + wb, ka = o * wa / t * .5, kb = o * wb / t * .5;
     a.e.x -= nx * ka; a.e.y -= ny * ka / RY; b.e.x += nx * kb; b.e.y += ny * kb / RY;
     a.e.shove += ka; b.e.shove += kb;
     if (a.e.walking && kb > .25) b.e.by = a.e; if (b.e.walking && ka > .25) a.e.by = b.e;
@@ -1640,13 +1645,16 @@ function makers() {
 }
 function footprints(dt) {
   const back = odo - members[N - 1].tdist - 6; // the back of the line has walked over everything laid before this
-  for (const s of steps) if (s.at == null || roam || s.at <= back) s.t += dt;
+  // Prints at the front wait until the back of the line has walked over them. With no people there's no line behind to
+  // do that (the walkers you can't see leave no feet), so every print just fades with time
+  const alone = !!lead.ghost;
+  for (const s of steps) if (s.at == null || roam || alone || s.at <= back) s.t += dt;
   steps = steps.filter(s => s.t < STEPS);
   let at = null;
   const put = (e, F, Lt, r) => { const C = Math.cos(e.psi), S = Math.sin(e.psi); steps.push({ x: e.x + F * C - Lt * S, y: e.y + (F * S + Lt * C) * VY, psi: e.psi, r, t: 0, at }); };
   const front = !roam && (lead.ghost ? lead.dog || lead.cat : lead);
   for (const e of makers()) {
-    at = e === front ? odo : null;
+    at = e === front && !alone ? odo : null;
     const go = e.walking && !e.z;
     if (e.kind === 'person') { // a print where each foot comes down: just as the phase wraps for one leg, or passes half for the other
       const p = e.ph, q = e.pph == null ? p : e.pph; e.pph = p;
@@ -1690,6 +1698,19 @@ function poke(m) {
 // The canvas never takes a click: it only listens to the page, so links, buttons and scrolling work as before
 const ignored = el => el && el.closest && el.closest('[data-cursor-ignore]'); // the cursor over these doesn't lead them
 let paused = false;
+let away = false, gatherT = null;
+function gather(at) { // at: [x, y] on the page for the middle of the line, if not the middle of the page. Everyone back to the middle of the page, in a line on the slant, facing down and to the left. A quick
+  // fade out and in, so it reads as a cut, not a jump. They wait there until the cursor moves them on
+  if (!lead || !cv) return;
+  clearTimeout(gatherT); away = true; look();
+  gatherT = setTimeout(() => {
+    const psi = Math.atan2(1 / VY, -1), c = Math.cos(psi), sn = Math.sin(psi), g1 = Math.hypot(c, sn * VY * .7) || 1, half = GAP * (N - 1) / 2;
+    const mx = at ? at[0] / U : Wu / 2, my = at ? at[1] / U : Hu / 2;
+    build({ x: clamp(mx + half / g1 * c, 20, Wu - 20), y: clamp(my + half / g1 * sn * VY, TOP, Hu - 10), psi });
+    if (ptrPx) { ptrPx = [lead.x * U, lead.y * U]; ptrT = performance.now(); }
+    away = false; look();
+  }, 360);
+}
 function pause(on) { // the site's menu is open, say: they stop where they are, and set off again at the next move of the cursor
   paused = !!on;
   if (!paused && ptrPx && lead) { ptrPx = [lead.x * U, lead.y * U]; ptrT = performance.now(); }
@@ -1714,7 +1735,7 @@ const on = {
 function look() { // the canvas's own style: how see-through, and which layer
   if (!cv) return;
   cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:' + (hidden ? 'none' : 'block') + ';transition:opacity .35s;'
-    + 'z-index:' + (O.layer === 'behind' ? -1 : 2147483000) + ';opacity:' + clamp(+O.opacity, 0, 1) * (faded ? .12 : 1);
+    + 'z-index:' + (O.layer === 'behind' ? -1 : 2147483000) + ';opacity:' + clamp(+O.opacity, 0, 1) * (faded ? .12 : 1) * (away ? 0 : 1);
 }
 
 // ---------- an off switch ----------
@@ -1839,7 +1860,7 @@ function stage(c, spec) {
   [ctx, gust, INK_] = keep; time = T;
 }
 
-const api = { pause, start, set, stop, portrait, stage, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
+const api = { pause, gather, start, set, stop, portrait, stage, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
   spec: specOf, walks: Object.keys(WALKS), cast: CAST, defaults: Object.assign({}, DEFAULTS), get options() { return Object.assign({}, O); } };
 window.CursorAndCo = api;
 api.source = '(' + cursorAndCo + ')();\n';

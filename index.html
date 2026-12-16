@@ -111,14 +111,24 @@ input[type=text]::placeholder { color: var(--mute); }
 .row.off .arrow { pointer-events: none; }
 
 /* ---------- ink ----------
-   Small squares of ink, like the checkboxes; the chosen one gets a ring. The + opens any colour you like */
+   Small squares of ink, like the checkboxes; the chosen one gets a ring. After the five, a square for a colour of your own
+   (once you've made one), then the +, which opens the picker underneath: a square of shades, a strip of hues, and the hex */
 .dots { display: flex; gap: var(--s2); align-items: center; }
 .dot { position: relative; width: 9px; height: 9px; background: var(--c); }
 .dot.on { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 2.5px var(--c); }
-.dot.more { display: grid; place-items: center; background: none; color: var(--mute); font-size: 11px; line-height: 1; cursor: pointer; }
-.dot.more:hover { color: var(--ink); }
-.dot.more.on { background: var(--c); color: transparent; }
-.dot.more input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dot.more { display: grid; place-items: center; background: none; color: var(--mute); font-size: 11px; line-height: 1; }
+.dot.more:hover, .dot.more[aria-expanded=true] { color: var(--ink); }
+.picker { padding: var(--s1) 0 var(--s2); }
+.picker[hidden] { display: none; }
+.picker .sv, .picker .hue { position: relative; border: 1px solid var(--ink); touch-action: none; cursor: crosshair; }
+.picker .sv { height: 96px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)); }
+.picker .hue { height: 9px; margin-top: var(--s3); /* hues as inks, not as a screen's rainbow */
+  background: linear-gradient(to right, hsl(0 50% 45%), hsl(60 50% 45%), hsl(120 50% 45%), hsl(180 50% 45%), hsl(240 50% 45%), hsl(300 50% 45%), hsl(360 50% 45%)); }
+.picker i { position: absolute; pointer-events: none; }
+.picker .sv i { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: var(--c); box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 2.5px var(--ink); } /* the same ring as a chosen square */
+.picker .hue i { top: -4px; bottom: -4px; width: 1px; margin-left: -.5px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); }
+.picker .row { margin-top: var(--s2); }
+.picker input[type=text] { text-transform: uppercase; letter-spacing: inherit; }
 
 /* ---------- info ---------- */
 .about h3 { font: inherit; color: var(--mute); margin: var(--s4) 0 var(--s1); }
@@ -200,8 +210,11 @@ const range = (key, label, min, max, step, show) => ({ key, show, html: `<div cl
 const checks = (list, cls = '') => ({ html: `<div class="checks ${cls}">${list.map(([key, label]) => `<label><input type="checkbox" id="c-${key}" ${opts[key] ? 'checked' : ''}>${label}</label>`).join('')}</div>` });
 const pick = (id, label) => `<div class="row two"><span>${label}</span><span class="pick" data-pick="${id}"><button class="arrow" data-step="-1" aria-label="Previous">‹</button><span></span><button class="arrow" data-step="1" aria-label="Next">›</button></span></div>`;
 const rule = { html: '<hr>' };
-const INKS = ['#1a1817', '#2c3e66', '#7a2e2a', '#2f5040', '#6b5640', '#8a8580'];
-const dots = (key, label, list) => ({ html: `<div class="row two"><span>${label}</span><span class="dots" data-dots="${key}">${list.map(c => `<button class="dot" data-c="${c}" style="--c:${c}" aria-label="${label} ${c}"></button>`).join('')}<label class="dot more" aria-label="Any ${label.toLowerCase()} colour">+<input type="color" id="c-${key}" value="${opts[key]}"></label></span></div>` });
+const INKS = ['#1a1817', '#2c3e66', '#7a2e2a', '#2f5040', '#6b5640'];
+const dots = (key, label, list) => ({ html: `<div class="row two"><span>${label}</span><span class="dots" data-dots="${key}">${list.map(c => `<button class="dot" data-c="${c}" style="--c:${c}" aria-label="${label} ${c}"></button>`).join('')}`
+  + `<button class="dot mine" data-c="" hidden aria-label="Your ${label.toLowerCase()} colour"></button><button class="dot more" aria-expanded="false" aria-label="Any ${label.toLowerCase()} colour">+</button></span></div>`
+  + `<div class="picker" data-picker="${key}" hidden><div class="sv"><i></i></div><div class="hue"><i></i></div>`
+  + `<div class="row two"><label for="hex-${key}">Hex</label><input type="text" id="hex-${key}" maxlength="7" spellcheck="false" autocomplete="off"></div></div>` });
 const CHOICES = { devices: [['all', 'Mouse and touch'], ['mouse', 'Mouse only'], ['touch', 'Touch only']], layer: [['top', 'On top'], ['behind', 'Behind content']], toggle: [['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-right', 'Top right'], ['top-left', 'Top left'], ['none', 'None']] };
 const choose = (key, label) => ({ html: pick('opt-' + key, label) });
 const PAGES = {
@@ -229,11 +242,13 @@ const PAGES = {
 for (const id in PAGES) $('#' + id).innerHTML = PAGES[id].map(c => c.html).join('');
 const shown = Object.values(PAGES).flat().filter(c => c.show);
 function show() {
-  for (const g of document.querySelectorAll('[data-dots]')) { // ring the chosen dot, or the + if it's a colour of your own
-    const v = opts[g.dataset.dots].toLowerCase(); let hit = false;
-    for (const d of g.querySelectorAll('[data-c]')) { const on = d.dataset.c === v; d.classList.toggle('on', on); hit = hit || on; }
-    const more = g.querySelector('.more'); more.classList.toggle('on', !hit); more.style.setProperty('--c', v);
+  for (const g of document.querySelectorAll('[data-dots]')) { // ring the chosen square; a colour of your own gets the square before the +
+    const key = g.dataset.dots, v = opts[key].toLowerCase(), m = g.querySelector('.mine');
+    if (![...g.querySelectorAll('.dot:not(.mine)[data-c]')].some(d => d.dataset.c === v)) mine[key] = v;
+    m.hidden = !mine[key]; m.dataset.c = mine[key] || ''; m.style.setProperty('--c', mine[key] || '');
+    for (const d of g.querySelectorAll('[data-c]')) d.classList.toggle('on', d.dataset.c === v);
   }
+  for (const k in pickers) pickers[k].show();
   for (const c of shown) $('#o-' + c.key).textContent = c.show(+opts[c.key]);
   for (const k in CHOICES) $(`[data-pick="opt-${k}"] span`).textContent = CHOICES[k].find(c => c[0] === opts[k])[1];
   for (const k of ANIMALS) { // the counters: none to three, and balloons need someone to hold them
@@ -250,9 +265,56 @@ function read(el) {
   update();
 }
 $('#panel').addEventListener('click', e => {
+  const more = e.target.closest('.more'); if (more) { pickers[more.parentNode.dataset.dots].toggle(); return; }
   const d = e.target.closest('[data-c]'); if (!d) return;
-  const key = d.parentNode.dataset.dots; opts[key] = d.dataset.c; $('#c-' + key).value = d.dataset.c; update();
+  const key = d.parentNode.dataset.dots; opts[key] = d.dataset.c; pickers[key].seed(); update();
 });
+
+// ---------- picker ----------
+// Our own, so it can look like the rest: a square of shades (paler to the left, darker downwards) for the hue chosen on the
+// strip below it, and the hex to type. It works in hue, saturation and value, and keeps the hue even when you go to grey
+const mine = {}, pickers = {};
+const hex2hsv = hex => {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  const h = !d ? null : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h == null ? null : h * 60, mx ? d / mx : 0, mx];
+};
+const hsv2hex = (h, s, v) => {
+  const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return '#' + [f(5), f(3), f(1)].map(x => x.toString(16).padStart(2, '0')).join('');
+};
+for (const box of document.querySelectorAll('[data-picker]')) {
+  const key = box.dataset.picker, sv = box.querySelector('.sv'), hue = box.querySelector('.hue'), hex = box.querySelector('input'),
+    more = $(`[data-dots="${key}"] .more`);
+  let h = 0, s = 0, v = 0, queued = false;
+  const paint = () => {
+    sv.style.setProperty('--h', h); sv.style.setProperty('--c', opts[key]);
+    sv.firstChild.style.left = s * 100 + '%'; sv.firstChild.style.top = (1 - v) * 100 + '%'; hue.firstChild.style.left = h / 3.6 + '%';
+  };
+  const P = pickers[key] = {
+    seed() { const [hh, ss, vv] = hex2hsv(opts[key]); if (hh != null) h = hh; s = ss; v = vv; paint(); },
+    toggle() { box.hidden = !box.hidden; more.setAttribute('aria-expanded', !box.hidden); if (!box.hidden) P.seed(); },
+    show() { if (box.hidden) return; paint(); if (document.activeElement !== hex) hex.value = opts[key].slice(1); }
+  };
+  const commit = () => { // one update a frame, however fast the pointer moves
+    opts[key] = hsv2hex(h, s, v); paint();
+    if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); }
+  };
+  const drag = (el, at) => el.addEventListener('pointerdown', e => {
+    e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    const go = e => { const r = el.getBoundingClientRect(); at(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))); commit(); };
+    go(e); el.onpointermove = go; el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; };
+  });
+  drag(sv, (x, y) => { s = x; v = 1 - y; });
+  drag(hue, x => { h = Math.min(359.9, x * 360); if (!s) s = .6; if (v < .15) v = .45; }); // picking a hue from grey or black: give it some colour to show
+  hex.addEventListener('input', () => {
+    let t = hex.value.trim().replace(/^#/, '').toLowerCase();
+    if (/^[0-9a-f]{3}$/.test(t)) t = t.replace(/./g, c => c + c);
+    if (/^[0-9a-f]{6}$/.test(t)) { opts[key] = '#' + t; P.seed(); update(); }
+  });
+  hex.addEventListener('blur', () => { hex.value = opts[key].slice(1); });
+}
 for (const ev of ['input', 'change']) $('#panel').addEventListener(ev, e => { if (e.target.id && e.target.id.startsWith('c-')) read(e.target); });
 
 // ---------- people ----------
@@ -358,8 +420,14 @@ document.querySelector('.tabs').addEventListener('click', e => {
 // settings, info and code share the corner: opening one closes the others
 const POPS = [[panel, gear], [about, infoBtn], [code, codeBtn]];
 function reveal(which) { // which: a popover, or null for none
+  const wasOpen = panel.classList.contains('open');
   for (const [p, b] of POPS) { const on = p === which; p.classList.toggle('open', on); b.setAttribute('aria-expanded', on); }
   Q.pause(!!which); // while a menu's open, the line stands still
+  if (which === panel && !wasOpen) { // opening the settings brings everyone to the middle, where you can see what you change;
+    // on a narrow screen, the middle of the room beside the panel, so it doesn't hide them
+    const r = panel.getBoundingClientRect(), free = innerWidth - r.right;
+    Q.gather(innerWidth / 2 > r.right + 40 ? null : [r.right + free / 2, innerHeight / 2]);
+  }
   if (which === panel && page === 'people') drawCast();
 }
 for (const [p, b] of POPS) b.addEventListener('click', () => reveal(p.classList.contains('open') ? null : p));
