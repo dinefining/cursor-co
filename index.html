@@ -474,8 +474,8 @@ $('#download').addEventListener('click', () => {
 
 // ---------- preview ----------
 // The page takes the fill colour, so you see them on the background they'll sit on. `preview` skips the device checks here.
+// The ink you pick is for the people only: the menu stays in its own dark ink, so it stays readable whatever colour they're in.
 function update() {
-  document.documentElement.style.setProperty('--ink', opts.ink);
   document.documentElement.style.setProperty('--paper', opts.paper);
   Q.set(Object.assign({}, opts, { preview: true }));
   show(); picks(); // after the line re-forms, so Holding can say who really has what
