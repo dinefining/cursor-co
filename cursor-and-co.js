@@ -679,7 +679,7 @@ function catStep(c, dt) {
     if (c.mode === 'swat') later(.25, () => { c.swat = .6; d.jv = 22; d.say = { text: 'YIP', t: 1 }; d.sniff = 0; if (d.state === 'free') { d.mode = 'run'; d.goal = [clamp(d.x + (d.x - c.x) * 4, 25, Wu - 25), clamp(d.y + (d.y - c.y) * 2, Hu * .3, Hu - 15)]; } });
     else { c.say = { text: 'HSSS', t: 1.4 }; later(.5, () => { d.jv = 14; d.sniff = 0; if (d.state === 'free') { d.mode = 'run'; d.goal = [clamp(d.x + (d.x - c.x) * 5, 25, Wu - 25), clamp(d.y + (d.y - c.y) * 2, Hu * .3, Hu - 15)]; } }); }
   }
-  if (d && settled && !c.cd && d.lieT > 2 && calm > 6 && Math.random() < dt * .3) { c.mode = 'curl'; c.mt = 30; }
+  // (it used to curl up against a sleeping dog; now everyone keeps to their own spot, so it never walks into the dog to get there)
   if (groundBird && settled && !c.cd && calm > 3 && Math.random() < dt * (.15 + .8 * c.pe.play) && gdist(c, bird) < 170) { c.mode = 'stalk'; c.prey = bird; c.mt = 9; }
   const spot = (x, y, r0, r1) => { const a = rnd(0, Math.PI * 2), r = rnd(r0, r1); return [clamp(x + Math.cos(a) * r, 25, Wu - 25), clamp(y + Math.sin(a) * r * VY, Math.max(TOP, Hu * .3), Hu - 12)]; };
   if (settled && c.mode !== 'weave' && !c.cd && calm > 5 && Math.random() < dt * .07 * (.4 + 1.2 * (1 - c.pe.lazy)) * (.7 + .6 * c.pe.aloof)) { c.mode = 'stroll'; c.sg = spot(c.x, c.y, 55, 110); c.legs = Math.random() < .5 ? 2 : 1; c.wt = 0; c.mt = 30; }
@@ -730,7 +730,7 @@ function catStep(c, dt) {
   let vx = 0, vz = 0;
   if (dd > 1 && sp) {
     const v = Math.min(sp, dd * 4); vx = dx / dd * v; vz = dz / dd * v;
-    if (!['flee', 'pounce', 'curl', 'weave'].includes(c.mode)) [vx, vz] = avoid(c, vx, vz, colliders()); // it goes round people, not through their legs
+    if (!['pounce', 'curl', 'weave'].includes(c.mode)) [vx, vz] = avoid(c, vx, vz, colliders()); // it goes round people and the dog, not through them (even running away)
   }
   c.str = stride;
   move(c, vx, vz, dt, stride);
@@ -1607,6 +1607,7 @@ function gaitSync(dt) { // a dog's or a cat's steps follow the ground it really 
   }
 }
 function animals(dt) { // and everything else that goes on round the people
+  zzz(dt); // who's asleep, for the z's
   edges(dt);
   for (const m of members) if (m.dog) dogStep(m.dog, dt);
   for (const c of cats()) catStep(c, dt);
@@ -1643,10 +1644,36 @@ function draw() {
   birds.filter(b => b.z && b.state !== 'ground' && b.state !== 'wait' && b.state !== 'crouch').forEach(drawBird);
   loose.forEach(drawLoose);
   drawGust(true);
+  drawZzz();
   for (const e of all()) if (e.say) {
     const y = e.kind === 'dog' ? e.y - e.z * DOGS + e.top + 3 : e.y - e.z + e.top; // a dog barks from down where it is
     speak(e.kind === 'person' ? e.x : e.x + 2, y, e.say.text, !e.bxy ? 0 : e.bxy[0] > e.x ? -1 : 1, !!e.onDark); // over a dark page the words go white
   }
+}
+// Now and then a sleeping dog or cat lets out a few small z's: they rise from its head, drifting, and fade.
+// Only every so often, and never while anyone's talking over it.
+function zzz(dt) {
+  for (const e of members.filter(m => m.dog).map(m => m.dog).concat(cats())) {
+    const asleep = e.kind === 'dog' ? e.lieT > 5 : (e.mode === 'lie' || e.mode === 'curl') && e.lieA > .9 && !e.walking;
+    e.sleptFor = asleep ? (e.sleptFor || 0) + dt : 0;
+    if (!asleep) { e.zz = null; continue; }
+    if (e.zz == null) e.zz = -rnd(3, 6); // the first few after it's properly asleep
+    e.zz += dt;
+    if (e.zz > 3.2) e.zz = -rnd(8, 14); // then quiet for a good while
+  }
+}
+function drawZzz() {
+  ctx.save(); ctx.font = '600 4.2px ' + FONT; ctx.textAlign = 'center'; ctx.fillStyle = INK;
+  for (const e of members.filter(m => m.dog).map(m => m.dog).concat(cats())) {
+    if (!(e.zz > 0) || e.say) continue;
+    const hx = e.x + Math.cos(e.psi) * (e.kind === 'dog' ? 6 : 3), hy = e.kind === 'dog' ? e.y - e.z * DOGS + e.top + 9 : e.y - e.z + e.top + 3;
+    for (let i = 0; i < 3; i++) {
+      const u = (e.zz - i * .55) / 1.9; if (u <= 0 || u >= 1) continue;
+      ctx.globalAlpha = Math.sin(Math.PI * u) * .9;
+      const sz = .75 + i * .2; ctx.save(); ctx.translate(hx + 2 + u * 4 + Math.sin(u * 6 + i) * .6, hy - u * 9); ctx.scale(sz, sz); ctx.fillText('z', 0, 0); ctx.restore();
+    }
+  }
+  ctx.restore();
 }
 function rgb(c) { // any CSS colour to [r, g, b]
   const g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1);
