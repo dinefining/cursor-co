@@ -293,14 +293,15 @@ function inkPerson(m) {
   const drawArm = a => {
     const hp = P3(...a.hd), s0 = P3(...a.sh);
     let toteH = null;
-    if (m.bag === 'tote' && a === AR.reduce((p, q) => q.d > p.d ? q : p)) { // a canvas tote over the shoulder (the one we can see): a big square bag flat against the hip, two long handles up over the shoulder
-      const Lt = a.side * (sw + 1.1), f0 = up(hipY) * .5 + .4, top = hipY - 5.2 * sc, bot = hipY + 4.6 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.4 * sc;
-      const edge = (p0, p1, n) => Array.from({ length: n }, (_, i) => p0.map((v, k) => v + (p1[k] - v) * i / n)); // straight sides with crisp corners: points along each edge, one close to every corner
+    if (m.bag === 'tote' && a.side < 0) { // a canvas tote on the left shoulder, always: a big square bag flat against the hip, its handles looped over the top of the shoulder
+      const Lt = a.side * (sw + 1.1), f0 = up(hipY) * .5 + .4, top = hipY - 6.4 * sc, bot = hipY + 5.4 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.9 * sc;
+      const edge = (p0, p1, n) => Array.from({ length: n }, (_, i) => p0.map((v, k) => v + (p1[k] - v) * i / n)); // straight sides with crisp corners
       const C4 = [[f0 - hw + sway, Lt, top], [f0 + hw + sway, Lt, top], [f0 + hw * 1.06 + sway * 1.6, Lt, bot], [f0 - hw * 1.06 + sway * 1.6, Lt, bot]];
       const pts = []; for (let i = 0; i < 4; i++) { const p0 = C4[i], p1 = C4[(i + 1) % 4]; for (const q of [p0, ...edge(p0, p1, 6).slice(1), p1.map((v, k) => v + (p0[k] - v) * .04)]) pts.push(P3(...q)); }
       shape(pts, m.coat === 'k' ? 'w' : 'k', .85, .02);
-      const shTop = [a.sh[0] - .2, a.sh[1] * .95, a.sh[2] - 1.4];
-      toteH = [-1.7, 1.7].map(f => [P3(f0 + f * sc + sway, Lt, top + .1), P3((f0 + f * sc + a.sh[0]) / 2, (Lt + a.sh[1]) / 2, (top + shTop[2]) / 2 - .6), P3(...shTop)]);
+      // one handle from the front of the bag and one from the back, up the arm, and over the shoulder where they meet
+      const sx = a.sh[0], sl = a.sh[1] * 1.02, sz = a.sh[2], mid = (top + sz) / 2;
+      toteH = [[P3(f0 + 1.8 * sc + sway, Lt, top + .1), P3((f0 + sx) / 2 + 1.6 * sc, (Lt + sl) / 2, mid), P3(sx + 1.5 * sc, sl, sz - .6), P3(sx + .6, sl, sz - 2.1), P3(sx - .6, sl, sz - 2.1), P3(sx - 1.5 * sc, sl, sz - .6), P3((f0 + sx) / 2 - 1.6 * sc, (Lt + sl) / 2, mid), P3(f0 - 1.8 * sc + sway, Lt, top + .1)]];
     }
     { // The sleeve is the same coat, so it has no line where it meets the shoulder: its outline is rubbed out round the joint,
       // but only inside the coat. Where the arm stands proud of the body its edge stays, so it never looks cut off.
@@ -1583,15 +1584,11 @@ function draw() {
   drawGust(false);
   drawSteps();
   birds.forEach(birdShadow);
-  // While one person is being dressed in the settings (see focus), everyone else steps back: drawn faint, their animals too
+  all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e));
+  for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) leash(m); // nobody to hold a lead: the dog just trots along
+  // the person being dressed in the settings (see focus): a small ink dot floats over their head, bobbing gently
   const fm = focusAt != null && members[focusAt] && !members[focusAt].ghost ? members[focusAt] : null;
-  const faint = e => fm && (e.kind === 'person' ? e !== fm : e.kind === 'dog' || e.kind === 'cat' ? e.owner !== fm : e.kind_ === 'hat' ? e.m !== fm : false);
-  all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => {
-    const f = faint(e); if (f) { ctx.save(); ctx.globalAlpha = .22; }
-    e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e);
-    if (f) ctx.restore();
-  });
-  for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) { if (fm && m !== fm) { ctx.save(); ctx.globalAlpha = .22; leash(m); ctx.restore(); } else leash(m); } // nobody to hold a lead: the dog just trots along
+  if (fm) { const by = fm.y - fm.z + fm.top - 7 - (fm.balloon ? 0 : 0) + Math.sin(time * 3) * .8, bx = fm.balloon && fm.bxy ? fm.x - 3 : fm.x; ctx.beginPath(); ctx.arc(bx, by, 1.5, 0, 7); ctx.fillStyle = INK; ctx.fill(); } // nobody to hold a lead: the dog just trots along
   birds.filter(b => b.z && b.state !== 'ground' && b.state !== 'wait' && b.state !== 'crouch').forEach(drawBird);
   loose.forEach(drawLoose);
   drawGust(true);
