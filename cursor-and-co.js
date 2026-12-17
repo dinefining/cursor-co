@@ -470,9 +470,18 @@ function hatShape(kind, fill, hx, hy, Rh, Ch, Sh) { // on a head, or blowing dow
 function hullBox(f0, f1, l0, l1, y0, y1) { const b = []; for (const f of [f0, f1]) for (const l of [l0, l1]) for (const y of [y0, y1]) b.push(P3(f, l, y)); return hull(b); }
 // ---------- dogs ----------
 const DOGS = 1.5, SHK = 1.45; // dog scale; how long a shake-off takes, stopping first
+// Each dog and each cat has its own temperament, fixed by its id, so with two or three of them they don't all do the same
+// thing at once: a bouncy dog is first off the lead and does more zoomies, a nosy one sniffs more, a settled one sits and
+// lies down more; an aloof cat keeps to itself, a playful one stalks and swats more, a lazy one naps longer.
+// The first of each is an all-rounder; the second and third are clearly different, so a group never moves as one.
+const jit2 = (id, k) => { const x = Math.sin(id * 127.1 + k * 311.7) * 43758.5453; return (x - Math.floor(x) - .5) * .16; }; // a touch of each animal's own on top
+const DOG_WAYS = [{ energy: .6, nose: .5, settle: .5 }, { energy: .9, nose: .35, settle: .2 }, { energy: .2, nose: .85, settle: .9 }]; // all-rounder; bouncy; nosy and sleepy
+const CAT_WAYS = [{ aloof: .35, play: .55, lazy: .4 }, { aloof: .85, play: .25, lazy: .85 }, { aloof: .3, play: .95, lazy: .15 }]; // all-rounder; aloof napper; little hunter
+const temper = (ways, k, id) => { const w = ways[k % 3], o = {}; let i = 0; for (const key in w) o[key] = clamp(w[key] + jit2(id, ++i), 0, 1); return o; };
 function makeDog(id, owner) {
   pen(id * 91 + 3);
   return { id, kind: 'dog', owner, fill: (pick(['w', 'w', 'k']), 'w'), x: owner.x + 6, y: owner.y + 6, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
+    pe: temper(DOG_WAYS, Math.max(0, Math.round((id - 101) / 13)), id),
     z: 0, jv: 0, say: null, top: -25, t: 0, off: [8, 7], sniff: 0, cool: 0, shove: 0, phase: R() * 3, state: 'lead', mode: null, cool2: 2, mt: 0, goal: null, sitFor: 0, sitA: 0, shk: 0, lieFor: 0, lieA: 0, lieT: 0, str: 13 };
 }
 // A paw on the ground stays on that spot of ground until it lifts: whatever the body does meanwhile (turns, speeds up,
@@ -601,7 +610,8 @@ function drawDog(d) { // a small round dog: big head, floppy ears, stubby legs, 
 const CATS = 1.35;
 function makeCat(owner, k = 0) {
   pen(5150 + k * 37);
-  return { id: 77 + k, kind: 'cat', owner, x: owner.x - 8, y: owner.y + 4, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
+  const cid = 77 + k;
+  return { id: cid, pe: temper(CAT_WAYS, k, cid), kind: 'cat', owner, x: owner.x - 8, y: owner.y + 4, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
     z: 0, jv: 0, say: null, top: -15, cool: 0, shove: 0, phase: R() * 3, mode: 'follow', mt: 0, cd: 5, sitA: 0, lieA: 0, puff: 0, crouch: 0, swat: 0,
     perch: null, pa: 0, from: null, str: 11, side: k % 2 ? -1 : 1, prey: null };
 }
@@ -640,10 +650,11 @@ function catStep(c, dt) {
     [tx, ty] = home; sp = dh > 45 ? 150 : Math.min(SPEED * (o.ghost ? 1.8 : 1.3), dh * (o.ghost ? 5 : 3)); stride = dh > 45 ? 22 : 11;
     if (dh < 2 && !o.walking) {
       const r = Math.random();
-      if (r < .3) { c.mode = 'sit'; c.mt = rnd(3, 6); }
-      else if (r < .5) { c.mode = 'wash'; c.mt = rnd(2.2, 3.4); }
-      else if (r < .7 && o.still > 1 && !o.ghost) { c.mode = 'weave'; c.mt = rnd(3, 5); c.wt = 0; c.wa = Math.atan2((c.x - o.x) / 12, (c.y - o.y) / VY / 10); } // starts the circle from where it is
-      else { c.mode = calm > 6 ? 'lie' : 'sit'; c.mt = rnd(5, 10); }
+      const pe = c.pe, nap = .8 + .8 * pe.lazy, sitR = .2 + .2 * pe.lazy, washR = sitR + .1 + .2 * pe.aloof, weaveR = washR + .3 * (1 - pe.aloof);
+      if (r < sitR) { c.mode = 'sit'; c.mt = rnd(3, 6) * nap; }
+      else if (r < washR) { c.mode = 'wash'; c.mt = rnd(2.2, 3.4); }
+      else if (r < weaveR && o.still > 1 && !o.ghost) { c.mode = 'weave'; c.mt = rnd(3, 5); c.wt = 0; c.wa = Math.atan2((c.x - o.x) / 12, (c.y - o.y) / VY / 10); } // starts the circle from where it is
+      else { c.mode = calm > 6 ? 'lie' : 'sit'; c.mt = rnd(5, 10) * nap; }
       c.side = Math.random() < .5 ? -1 : 1;
     }
   }
@@ -657,15 +668,15 @@ function catStep(c, dt) {
 
   // the dog: a standoff, a swat on the nose, or a truce when it's lying down
   if (d && settled && !c.cd && d.lieA < .3 && !d.shk && gdist(c, d) < 20 && (d.state === 'free' || d.sniff > 0 || Math.random() < dt * .25)) {
-    c.mode = Math.random() < .4 ? 'swat' : 'standoff'; c.mt = c.mode === 'swat' ? .9 : 2.4; c.cd = 12;
+    c.mode = Math.random() < .15 + .5 * c.pe.play ? 'swat' : 'standoff'; c.mt = c.mode === 'swat' ? .9 : 2.4; c.cd = 12;
     c.tpsi = Math.atan2((d.y - c.y) / VY, d.x - c.x);
     if (c.mode === 'swat') later(.25, () => { c.swat = .6; d.jv = 22; d.say = { text: 'YIP', t: 1 }; d.sniff = 0; if (d.state === 'free') { d.mode = 'run'; d.goal = [clamp(d.x + (d.x - c.x) * 4, 25, Wu - 25), clamp(d.y + (d.y - c.y) * 2, Hu * .3, Hu - 15)]; } });
     else { c.say = { text: 'HSSS', t: 1.4 }; later(.5, () => { d.jv = 14; d.sniff = 0; if (d.state === 'free') { d.mode = 'run'; d.goal = [clamp(d.x + (d.x - c.x) * 5, 25, Wu - 25), clamp(d.y + (d.y - c.y) * 2, Hu * .3, Hu - 15)]; } }); }
   }
   if (d && settled && !c.cd && d.lieT > 2 && calm > 6 && Math.random() < dt * .3) { c.mode = 'curl'; c.mt = 30; }
-  if (groundBird && settled && !c.cd && calm > 3 && Math.random() < dt * .5 && gdist(c, bird) < 170) { c.mode = 'stalk'; c.prey = bird; c.mt = 9; }
+  if (groundBird && settled && !c.cd && calm > 3 && Math.random() < dt * (.15 + .8 * c.pe.play) && gdist(c, bird) < 170) { c.mode = 'stalk'; c.prey = bird; c.mt = 9; }
   const spot = (x, y, r0, r1) => { const a = rnd(0, Math.PI * 2), r = rnd(r0, r1); return [clamp(x + Math.cos(a) * r, 25, Wu - 25), clamp(y + Math.sin(a) * r * VY, Math.max(TOP, Hu * .3), Hu - 12)]; };
-  if (settled && c.mode !== 'weave' && !c.cd && calm > 5 && Math.random() < dt * .07) { c.mode = 'stroll'; c.sg = spot(c.x, c.y, 55, 110); c.legs = Math.random() < .5 ? 2 : 1; c.wt = 0; c.mt = 30; }
+  if (settled && c.mode !== 'weave' && !c.cd && calm > 5 && Math.random() < dt * .07 * (.4 + 1.2 * (1 - c.pe.lazy)) * (.7 + .6 * c.pe.aloof)) { c.mode = 'stroll'; c.sg = spot(c.x, c.y, 55, 110); c.legs = Math.random() < .5 ? 2 : 1; c.wt = 0; c.mt = 30; }
 
   // A stroll, now and then, while the line waits: off at an amble, a stop to sit or look about, perhaps a bit further,
   // then back the same unhurried way. If its person sets off, it drops all that and hurries after them.
@@ -1279,8 +1290,8 @@ function dogStep(d, dt) {
   const o = d.owner, B = colliders();
   d.cool2 = Math.max(0, d.cool2 - dt);
   // the line has stood still a while: off the lead. It moves again: a whistle, and back it comes
-  if (O.offLead && d.state === 'lead' && calm > 7 && !d.cool2 && !o.walking && !d.stay) { // it sits a bit first
-    d.state = 'free'; d.mode = 'run'; d.goal = null; if (Math.random() < .3) zoomies(d); if (Math.random() < .2 && !talking()) o.say = { text: pickM(['GO ON THEN', 'OFF YOU GO']), t: 1.4 };
+  if (O.offLead && d.state === 'lead' && calm > 6 + (1 - d.pe.energy) * 6 && !d.cool2 && !o.walking && !d.stay) { // it sits a bit first
+    d.state = 'free'; d.mode = 'run'; d.goal = null; if (Math.random() < .1 + .5 * d.pe.energy) zoomies(d); if (Math.random() < .2 && !talking()) o.say = { text: pickM(['GO ON THEN', 'OFF YOU GO']), t: 1.4 };
     if (!bird && Math.random() < .6) spawnBird(d);
   }
   if (d.state === 'free' && calm === 0) { d.state = 'return'; if (Math.random() < .5) o.say = { text: 'FWEET!', t: 1.3 }; o.act = { kind: 'whistle', t: 0, dur: 1.1 }; }
@@ -1292,14 +1303,15 @@ function dogStep(d, dt) {
   if (d.state === 'free') [tx, ty, sp] = play(d, dt);
   else {
     d.t -= dt;
-    if (d.ownerWas && !o.walking) { d.t = Math.min(d.t, rnd(.5, 1)); d.stay = Math.random() < .45; } // the owner's stopped: time to decide whether to sit; some waits it stays on the lead and settles
+    if (d.ownerWas && !o.walking) { d.t = Math.min(d.t, rnd(.5, 1)); d.stay = Math.random() < .2 + .5 * d.pe.settle; } // the owner's stopped: time to decide whether to sit; some waits it stays on the lead and settles
     d.ownerWas = o.walking;
     if (d.t <= 0) {
       // waiting with its owner it mostly settles: sits, or sniffs where it stands; only now and then wanders to a new spot
       d.t = rnd(3, 6); d.sniff = 0; const r = Math.random();
-      if (o.still > 5 && d.stay && (r < .7 || d.lieA > .5 && r < .9)) { d.lieFor = d.t = rnd(8, 15); d.sitFor = 0; } // a long wait: it lies down
-      else if (r < .55) { d.sitFor = d.t = rnd(4, 8); d.lieFor = 0; }
-      else if (r < .82) d.sniff = d.t = rnd(1.5, 3);
+      const sitR = .3 + .4 * d.pe.settle, sniffR = sitR + .12 + .3 * d.pe.nose;
+      if (o.still > 5 && d.stay && (r < .4 + .5 * d.pe.settle || d.lieA > .5 && r < .9)) { d.lieFor = d.t = rnd(8, 15); d.sitFor = 0; } // a long wait: it lies down
+      else if (r < sitR) { d.sitFor = d.t = rnd(4, 8); d.lieFor = 0; }
+      else if (r < sniffR) d.sniff = d.t = rnd(1.5, 3);
       else if (r < .9) { d.shk = SHK; d.t = SHK + .5; }
       else d.off = [rnd(0, 10), rnd(7, 11)];
     }
@@ -1309,6 +1321,7 @@ function dogStep(d, dt) {
     sp = d.state === 'return' ? 125 : SPEED * 1.7;
   }
   if (d.shk > 0) { d.shk = Math.max(0, d.shk - dt); if (!(d.state === 'lead' && o.walking)) { tx = d.x; ty = d.y; } else d.shk = 0; } // shaking: stands still for it
+  if (d.state === 'free' && sp > 0) sp *= .8 + .45 * d.pe.energy; // a bouncy dog runs faster
   if (sp > 60) stride = sp > 140 ? 30 : 24;
   d.str = stride;
   const dx = tx - d.x, dz = (ty - d.y) / VY, dd = Math.hypot(dx, dz);
