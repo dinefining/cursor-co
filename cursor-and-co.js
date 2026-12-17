@@ -297,13 +297,14 @@ function inkPerson(m) {
   let coatPts = null; // set once the coat is down: arms drawn after it are in front of it
   const drawArm = a => {
     const hp = P3(...a.hd), s0 = P3(...a.sh);
-    let toteH = null;
+    let toteH = null, toteBag = null;
     if (m.bag === 'tote' && a.side < 0) { // a canvas tote on the left shoulder, always: a big square bag flat against the hip, its handles looped over the top of the shoulder
       const Lt = a.side * (sw * .95), f0 = up(hipY) * .5 + .4, top = hipY - 6.4 * sc, bot = hipY + 5.4 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.9 * sc;
       const edge = (p0, p1, n) => Array.from({ length: n }, (_, i) => p0.map((v, k) => v + (p1[k] - v) * i / n)); // straight sides with crisp corners
       const C4 = [[f0 - hw + sway, Lt, top], [f0 + hw + sway, Lt, top], [f0 + hw * 1.06 + sway * 1.6, Lt, bot], [f0 - hw * 1.06 + sway * 1.6, Lt, bot]];
       const pts = []; for (let i = 0; i < 4; i++) { const p0 = C4[i], p1 = C4[(i + 1) % 4]; for (const q of [p0, ...edge(p0, p1, 6).slice(1), p1.map((v, k) => v + (p0[k] - v) * .04)]) pts.push(P3(...q)); }
-      shape(pts, m.coat === 'k' ? 'w' : 'k', .85, .02);
+      toteBag = () => shape(pts, m.coat === 'k' ? 'w' : 'k', .85, .02);
+      if (coatPts) toteBag(); // on our side of the body: the bag first, the arm hangs over it
       // one handle from the front of the bag and one from the back, up the arm, and over the shoulder where they meet
       const sx = a.sh[0], sl = a.sh[1] * 1.02, sz = a.sh[2], mid = (top + sz) / 2;
       toteH = [[P3(f0 + 1.8 * sc + sway, Lt, top + .1), P3((f0 + sx) / 2 + 1.6 * sc, (Lt + sl) / 2, mid), P3(sx + 1.5 * sc, sl, sz - .6), P3(sx + .6, sl, sz - 2.1), P3(sx - .6, sl, sz - 2.1), P3(sx - 1.5 * sc, sl, sz - .6), P3((f0 + sx) / 2 - 1.6 * sc, (Lt + sl) / 2, mid), P3(f0 - 1.8 * sc + sway, Lt, top + .1)]];
@@ -330,6 +331,7 @@ function inkPerson(m) {
     }
     if (act === 'phone' && a.side > 0) shape([[hp[0] - .9, hp[1] - 3.2], [hp[0] + 1.2, hp[1] - 3.2], [hp[0] + 1.2, hp[1] + .5], [hp[0] - .9, hp[1] + .5]], 'k', .8, .05);
     if (!a.pocket) shape(ring(hp[0], hp[1], 1.35 * sc, 1.35 * sc, 7), 'w', .85, .05); // a hand in a pocket doesn't show
+    if (toteBag && !coatPts) toteBag(); // the far side: the bag hangs between us and the arm, so it covers it; only what swings past its edges shows
     if (toteH) { if (m.coat === 'k') { const c = INK_; INK_ = PAPER; toteH.forEach(h => line(h, 1.5, .02)); INK_ = c; } toteH.forEach(h => line(h, .7, .02)); } // the handles lie over the sleeve, with a paper edge on a dark coat
     if (a.side > 0) { m.hand = [m.x + hp[0], m.y - m.z + hp[1]]; m.hp = hp; }
     (m.hands || (m.hands = {}))[a.side] = [m.x + hp[0], m.y - m.z + hp[1]];
