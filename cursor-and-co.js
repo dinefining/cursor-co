@@ -514,7 +514,7 @@ function drawDog(d) { // a small round dog: big head, floppy ears, stubby legs, 
   const hL = wob(su, 1.3), bL = wob(su - .08, .8), rL = wob(su - .16, .7), tL = wob(su - .24, 2.2), earUp = env(su - .07);
   const run = clamp((Math.hypot(d.vx, d.vz) - 50) / 30, 0, 1); // 0 = trot, 1 = gallop
   const la = d.lieA, by = -6.6 + 3.7 * la - (run ? run * Math.abs(Math.sin(d.ph * Math.PI * 2)) * 1.2 : Math.abs(Math.sin(d.ph * Math.PI * 4)) * .35) * wk;
-  const sa = d.sitA, ch = by - 1.3 * sa, rump = by + 3 * sa; // sitting: the rump drops to the ground, the chest comes up
+  const sa = d.sitA, ch = by - 2 * sa, rump = by + 4.4 * sa; // sitting: the rump goes right down onto the ground, the chest comes up
   const parts = []; // drawn back to front
   const add = (dep, f) => parts.push({ dep, f });
 
@@ -634,7 +634,7 @@ function catStep(c, dt) {
   if (c.say) { c.say.t -= dt; if (c.say.t <= 0) c.say = null; }
   let tx = c.x, ty = c.y, sp = 0, sit = 0, lie = 0, puff = 0, crouch = 0, stride = 11;
   // With no people, the cat is the one being followed along: its spot is right where its unseen person is, on the cursor's trail
-  const Co = Math.cos(o.psi), So = Math.sin(o.psi), home = o.ghost ? [o.x, o.y] : [o.x - 9 * Co - c.side * 5 * So, o.y + (-9 * So + c.side * 5 * Co) * VY], dh = Math.hypot(home[0] - c.x, (home[1] - c.y) / VY);
+  const Co = Math.cos(o.psi), So = Math.sin(o.psi), hf = c.hoff ? c.hoff[0] : -9, hl = c.hoff ? c.hoff[1] : 5, home = o.ghost ? [o.x, o.y] : [o.x + hf * Co - c.side * hl * So, o.y + (hf * So + c.side * hl * Co) * VY], dh = Math.hypot(home[0] - c.x, (home[1] - c.y) / VY);
   const settled = ['sit', 'wash', 'lie', 'weave'].includes(c.mode);
   if (settled && o.walking && dh > (o.ghost ? 3 : 16)) c.mode = 'follow'; // it lets you get a little way off before it bothers
   if (c.mode === 'perch') {
@@ -647,6 +647,7 @@ function catStep(c, dt) {
     return;
   }
   if (c.mode === 'follow') {
+    if (o.walking) c.hoff = c.bed = null;
     [tx, ty] = home; sp = dh > 45 ? 150 : Math.min(SPEED * (o.ghost ? 1.8 : 1.3), dh * (o.ghost ? 5 : 3)); stride = dh > 45 ? 22 : 11;
     if (dh < 2 && !o.walking) {
       const r = Math.random();
@@ -656,6 +657,11 @@ function catStep(c, dt) {
       else if (r < weaveR && o.still > 1 && !o.ghost) { c.mode = 'weave'; c.mt = rnd(3, 5); c.wt = 0; c.wa = Math.atan2((c.x - o.x) / 12, (c.y - o.y) / VY / 10); } // starts the circle from where it is
       else { c.mode = calm > 6 ? 'lie' : 'sit'; c.mt = rnd(5, 10) * nap; }
       c.side = Math.random() < .5 ? -1 : 1;
+      if (c.mode !== 'weave' && !(c.hoffT > time) && roomAt(c, c.x, c.y) < 1) { // too close to another cat or dog to settle: it moves round its person to a spot with more room first
+        let best = null, bs = -1;
+        for (const [f, l] of [[-9, 5], [-14, 9], [-4, 12], [6, 12], [-16, -2], [12, 6], [-10, -10], [2, -12], [14, -6]]) { const x = o.x + f * Co - c.side * l * So, y = o.y + (f * So + c.side * l * Co) * VY, r = roomAt(c, x, y); if (r > bs) { bs = r; best = [f, l]; } }
+        c.hoff = best; c.hoffT = time + 6; c.mode = 'follow'; c.bed = [o.x + best[0] * Co - c.side * best[1] * So, o.y + (best[0] * So + c.side * best[1] * Co) * VY];
+      }
     }
   }
   if (c.mode === 'sit' || c.mode === 'wash') sit = 1;
@@ -1308,13 +1314,15 @@ function dogStep(d, dt) {
     if (d.t <= 0) {
       // waiting with its owner it mostly settles: sits, or sniffs where it stands; only now and then wanders to a new spot
       d.t = rnd(3, 6); d.sniff = 0; const r = Math.random();
+      if ((d.sitFor > 0 || d.lieFor > 0) && roomAt(d, d.x, d.y) < 1) restSpot(d); // crowded where it lies: gets up and finds more room
       const sitR = .3 + .4 * d.pe.settle, sniffR = sitR + .12 + .3 * d.pe.nose;
-      if (o.still > 5 && d.stay && (r < .4 + .5 * d.pe.settle || d.lieA > .5 && r < .9)) { d.lieFor = d.t = rnd(8, 15); d.sitFor = 0; } // a long wait: it lies down
-      else if (r < sitR) { d.sitFor = d.t = rnd(4, 8); d.lieFor = 0; }
+      if (o.still > 5 && d.stay && (r < .4 + .5 * d.pe.settle || d.lieA > .5 && r < .9)) { d.lieFor = d.t = rnd(8, 15); d.sitFor = 0; if (d.lieA < .5) restSpot(d); } // a long wait: it lies down, somewhere with room
+      else if (r < sitR) { d.sitFor = d.t = rnd(4, 8); d.lieFor = 0; if (d.lieA < .5) restSpot(d); }
       else if (r < sniffR) d.sniff = d.t = rnd(1.5, 3);
       else if (r < .9) { d.shk = SHK; d.t = SHK + .5; }
       else d.off = [rnd(0, 10), rnd(7, 11)];
     }
+    if (o.walking || d.state !== 'lead') d.bed = null;
     if (o.walking || d.state !== 'lead' || d.shk) d.sitFor = d.lieFor = 0; else { d.sitFor = Math.max(0, d.sitFor - dt); d.lieFor = Math.max(0, d.lieFor - dt); }
     const off = o.ghost && (o.walking || d.state === 'return') ? [0, 0] : o.walking || d.state === 'return' ? [8, 9 * near] : [d.off[0], d.off[1] * near]; // with no people, it's the one on the cursor's trail
     tx = o.x + off[0] * c - off[1] * s; ty = o.y + (off[0] * s + off[1] * c) * VY;
@@ -1352,6 +1360,20 @@ function dogStep(d, dt) {
   d.lieT = d.lieA > .9 ? d.lieT + dt : 0;
   if (d.say) { d.say.t -= dt; if (d.say.t <= 0) d.say = null; }
   if (d.jv || d.z > 0) { d.jv -= 280 * dt; d.z += d.jv * dt; if (d.z <= 0) { d.z = 0; d.jv = 0; } }
+}
+// Animals settling down (sitting, lying, washing) pick a spot with room round it, so two dogs never end up lying
+// nose to tail in a heap. 1 or more: a clear gap from every other dog and cat on screen; less: crowded.
+function roomAt(e, x, y) {
+  let r = 9;
+  for (const o of members.filter(m => m.dog).map(m => m.dog).concat(cats())) if (o !== e) { const [ox, oy] = o.bed || [o.x, o.y]; r = Math.min(r, Math.max(Math.abs(ox - x) / 24, Math.abs(oy - y) / 11)); } // where the others are settling, if they are
+  return r;
+}
+const REST_SPOTS = [[8, 7], [2, 9], [10, 3], [-4, 9], [13, 9], [-2, 13], [6, 14], [15, 3], [-7, -7], [7, -9], [-9, 3], [0, -11], [0, 17], [8, 15], [-8, 15], [4, -15], [-6, -14], [14, 11], [-14, 8]]; // all within the lead
+function restSpot(d) { // on the lead: the spot near its owner with the most room
+  const o = d.owner, c = Math.cos(o.psi), s = Math.sin(o.psi), near = d.near || 1;
+  let best = d.off, bs = -1;
+  for (const [f, l] of [d.off].concat(REST_SPOTS)) { const x = o.x + f * c - l * near * s, y = o.y + (f * s + l * near * c) * VY, r = Math.min(1.5, roomAt(d, x, y)) - Math.hypot(f - 8, l - 7) * .004; if (r > bs) { bs = r; best = [f, l]; } }
+  d.off = best; d.bed = [o.x + best[0] * c - best[1] * near * s, o.y + (best[0] * s + best[1] * near * c) * VY];
 }
 function zoomies(d) { // a burst of mad figure-eights round one spot
   d.mode = 'zoom'; d.mt = rnd(2.6, 3.8); d.zt = 0; d.zd = Math.random() < .5 ? 1 : -1;
