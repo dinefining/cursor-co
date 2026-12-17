@@ -282,10 +282,15 @@ function inkPerson(m) {
     else if ((act === 'whistle' || act === 'yawn') && side > 0) { el = [2.4, side * (sw + .6), sy + 5]; hd = [up(sy) + Rh + .6, side * .5, sy - .8 - Rh + 2.8]; }
     else if (act === 'phone' && side > 0) { el = [1.5, side * (sw + .4), sy + 8]; hd = [Rh + 1.2, side * 1.4, sy + 3]; }
     else if (act === 'watch' && side < 0) { el = [2.2, side * (sw + .6), sy + 7.5]; hd = [4.4, side * .6, sy + 6]; }
+    else if (m.swap && !act) { // passing the lead from one hand to the other: both hands meet in front, at the waist
+      const u = Math.sin(Math.PI * clamp(m.swap.t / SWAP, 0, 1)), mix = (p, q) => p.map((v, i) => v + (q[i] - v) * u);
+      el = mix(el, [1.9, side * (sw + .5), sy + 7]); hd = mix(hd, [3.6, side * .7, sy + 10.5]);
+    }
     else if (m.balloon && side > 0 && !act) { el = [1, side * (sw + 1), sy + 6.5]; hd = [2.4, side * (sw + 1.6), sy + 9]; }
-    else if (m.pockets && !act && !(side > 0 && (m.dog || m.balloon)) && true) { // hands in pockets: elbows out a touch, no swing
+    else if (m.pockets && !act && !m.swap && !(side === (m.lh || 1) && m.dog) && !(side > 0 && m.balloon) && !(side < 0 && m.bag === 'tote')) { // hands in pockets: elbows out a touch, no swing
       el = [-.4, side * (sw + .9), sy + 6.6]; hd = [1, side * sw * .78, hipY + 1.4]; return { side, sh, el, hd, pocket: true, d: (sh[0] + hd[0]) / 2 * S + side * sw * C };
     }
+    if (m.bag === 'tote' && side < 0) { el[1] += side * 1.2; hd[1] += side * 1.6; } // the arm hangs outside the tote, never between it and the body
     return { side, sh, el, hd, d: (sh[0] + hd[0]) / 2 * S + side * sw * C };
   };
   const AR = [arm(1), arm(-1)];
@@ -294,7 +299,7 @@ function inkPerson(m) {
     const hp = P3(...a.hd), s0 = P3(...a.sh);
     let toteH = null;
     if (m.bag === 'tote' && a.side < 0) { // a canvas tote on the left shoulder, always: a big square bag flat against the hip, its handles looped over the top of the shoulder
-      const Lt = a.side * (sw + 1.1), f0 = up(hipY) * .5 + .4, top = hipY - 6.4 * sc, bot = hipY + 5.4 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.9 * sc;
+      const Lt = a.side * (sw * .95), f0 = up(hipY) * .5 + .4, top = hipY - 6.4 * sc, bot = hipY + 5.4 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.9 * sc;
       const edge = (p0, p1, n) => Array.from({ length: n }, (_, i) => p0.map((v, k) => v + (p1[k] - v) * i / n)); // straight sides with crisp corners
       const C4 = [[f0 - hw + sway, Lt, top], [f0 + hw + sway, Lt, top], [f0 + hw * 1.06 + sway * 1.6, Lt, bot], [f0 - hw * 1.06 + sway * 1.6, Lt, bot]];
       const pts = []; for (let i = 0; i < 4; i++) { const p0 = C4[i], p1 = C4[(i + 1) % 4]; for (const q of [p0, ...edge(p0, p1, 6).slice(1), p1.map((v, k) => v + (p0[k] - v) * .04)]) pts.push(P3(...q)); }
@@ -327,6 +332,7 @@ function inkPerson(m) {
     if (!a.pocket) shape(ring(hp[0], hp[1], 1.35 * sc, 1.35 * sc, 7), 'w', .85, .05); // a hand in a pocket doesn't show
     if (toteH) { if (m.coat === 'k') { const c = INK_; INK_ = PAPER; toteH.forEach(h => line(h, 1.5, .02)); INK_ = c; } toteH.forEach(h => line(h, .7, .02)); } // the handles lie over the sleeve, with a paper edge on a dark coat
     if (a.side > 0) { m.hand = [m.x + hp[0], m.y - m.z + hp[1]]; m.hp = hp; }
+    (m.hands || (m.hands = {}))[a.side] = [m.x + hp[0], m.y - m.z + hp[1]];
     if (m.hatInHand && a.side > 0) hatShape(m.hat, m.hatFill, hp[0], hp[1] + .45 * Rh, Rh, Math.cos(m.psiH), Math.sin(m.psiH));
     if (m.balloon && a.side > 0) { // a balloon: tall, knotted, shiny, well clear of every head
       // It floats straight up over the hand. The hand swings as they walk, and the balloon follows a beat behind,
@@ -1043,7 +1049,9 @@ function drawLeaves() {
 }
 function leash(m) {
   if (!m.hand || !m.dog.collar) return;
-  const a = m.hand, b = m.dog.collar, sag = Math.max(0, 22 - dist(a, b)) * .45 + .6;
+  const H = m.hands || {}, R = H[1] || m.hand, L = H[-1] || R, u = m.swap ? Math.sin(Math.PI * clamp(m.swap.t / SWAP, 0, 1)) : 0;
+  const held = (m.lh || 1) > 0 ? R : L, mid = [(R[0] + L[0]) / 2, (R[1] + L[1]) / 2];
+  const a = [held[0] + (mid[0] - held[0]) * u, held[1] + (mid[1] - held[1]) * u], b = m.dog.collar, sag = Math.max(0, 22 - dist(a, b)) * .45 + .6;
   pen(m.id * 7 + Math.floor(time * 7));
   line([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag], b], .8, .05);
   dot(b[0], b[1], .7);
@@ -1431,7 +1439,13 @@ function finish(m, a) { // what happens when an act ends, or gets cut short
   else if (a.kind === 'donhat') { m.hatInHand = false; m.hatOff = false; if (!talking() && Math.random() < .3) m.say = { text: 'PHEW', t: 1 }; }
   else if (a.kind === 'blow' && a.kid) { a.kid.balloon = true; m.owe = null; if (!talking() && Math.random() < .5) m.say = { text: pickM(['YAY', 'TA-DA']), t: 1.2 }; }
 }
+const SWAP = .6; // seconds to pass the lead from one hand to the other
 function behave(m, dt) {
+  // The lead goes in the hand on the dog's side. When the dog ends up on the other side (they've turned round), it's
+  // passed across: both hands meet in front, it changes hands halfway, and the arms go back.
+  const d = m.dog;
+  if (d && d.state === 'lead' && !m.ghost && !m.swap && (d.near || 1) !== (m.lh || 1)) m.swap = { t: 0, to: d.near || 1 };
+  if (m.swap) { m.swap.t += dt; if (m.swap.t > SWAP / 2) m.lh = m.swap.to; if (m.swap.t >= SWAP) m.swap = null; }
   spring(m, dt);
   if (m.gaze) { m.gaze.t -= dt; if (m.gaze.t <= 0) m.gaze = null; }
   if (m.say) { m.say.t -= dt; if (m.say.t <= 0) m.say = null; }
