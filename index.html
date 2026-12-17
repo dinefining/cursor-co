@@ -203,6 +203,7 @@ input[type=text]::placeholder { color: var(--mute); }
 'use strict';
 const $ = s => document.querySelector(s);
 const Q = CursorAndCo, D = Q.defaults, opts = Object.assign({}, D);
+let page = 'line'; // the settings tab that's showing
 
 // ---------- controls ----------
 const CHAT = ['Off', 'Some', 'More', 'Lots'];
@@ -391,7 +392,7 @@ function surprise(p) { // a whole new outfit, same person
   if (p.kid) p.walk = Math.random() < .7 ? 'bouncy' : p.walk;
   p.h = +(.9 + Math.random() * .2).toFixed(2); p.w = +(.88 + Math.random() * .3).toFixed(2);
 }
-const move = s => { const j = sel + s; if (j < 0 || j >= opts.people) return; [cast[sel], cast[j]] = [cast[j], cast[sel]]; sel = j; designed(); };
+const move = s => { const j = sel + s; if (j < 0 || j >= opts.people) return; [cast[sel], cast[j]] = [cast[j], cast[sel]]; sel = j; designed(); spotlight(); };
 $('#earlier').addEventListener('click', () => move(-1));
 $('#later').addEventListener('click', () => move(1));
 $('#dice').addEventListener('click', () => { surprise(cast[sel]); designed(); });
@@ -403,19 +404,22 @@ const clampSel = i => Math.max(0, Math.min(opts.people - 1, i));
 function drawCast() { // the arrows either side of the person: fade at the front and the back of the line
   sel = clampSel(sel);
   $('#prev').disabled = sel === 0; $('#next').disabled = sel >= opts.people - 1;
+  spotlight();
 }
+// While you dress someone, everyone else in the line goes faint, so you can see which one you're changing
+function spotlight() { if (Q.focus) Q.focus($('#panel').classList.contains('open') && page === 'people' && opts.people ? sel : null); }
 const plain = () => JSON.stringify(cast) === JSON.stringify(fresh());
 function designed() { opts.line = plain() ? null : cast.map(p => Object.assign({}, p)); update(); }
 
 // ---------- tabs, open and close ----------
 const panel = $('#panel'), gear = $('#gear'), about = $('#about'), infoBtn = $('#infoBtn'), code = $('#code'), codeBtn = $('#codeBtn');
-let page = 'line';
 document.querySelector('.tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   page = b.dataset.page;
   document.querySelectorAll('.tabs button').forEach(t => t.classList.toggle('on', t === b));
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === page));
   if (page === 'people') { drawCast(); picks(); }
+  spotlight();
 });
 // settings, info and code share the corner: opening one closes the others
 const POPS = [[panel, gear], [about, infoBtn], [code, codeBtn]];
@@ -429,6 +433,7 @@ function reveal(which) { // which: a popover, or null for none
     Q.gather(innerWidth / 2 > r.right + 40 ? null : [r.right + free / 2, innerHeight / 2]);
   }
   if (which === panel && page === 'people') drawCast();
+  spotlight();
 }
 for (const [p, b] of POPS) b.addEventListener('click', () => reveal(p.classList.contains('open') ? null : p));
 addEventListener('keydown', e => { if (e.key === 'Escape') reveal(null); });

@@ -283,7 +283,7 @@ function inkPerson(m) {
     else if (act === 'phone' && side > 0) { el = [1.5, side * (sw + .4), sy + 8]; hd = [Rh + 1.2, side * 1.4, sy + 3]; }
     else if (act === 'watch' && side < 0) { el = [2.2, side * (sw + .6), sy + 7.5]; hd = [4.4, side * .6, sy + 6]; }
     else if (m.balloon && side > 0 && !act) { el = [1, side * (sw + 1), sy + 6.5]; hd = [2.4, side * (sw + 1.6), sy + 9]; }
-    else if (m.pockets && !act && !(side > 0 && (m.dog || m.balloon)) && !(side < 0 && m.bag === 'tote')) { // hands in pockets: elbows out a touch, no swing
+    else if (m.pockets && !act && !(side > 0 && (m.dog || m.balloon)) && true) { // hands in pockets: elbows out a touch, no swing
       el = [-.4, side * (sw + .9), sy + 6.6]; hd = [1, side * sw * .78, hipY + 1.4]; return { side, sh, el, hd, pocket: true, d: (sh[0] + hd[0]) / 2 * S + side * sw * C };
     }
     return { side, sh, el, hd, d: (sh[0] + hd[0]) / 2 * S + side * sw * C };
@@ -292,6 +292,16 @@ function inkPerson(m) {
   let coatPts = null; // set once the coat is down: arms drawn after it are in front of it
   const drawArm = a => {
     const hp = P3(...a.hd), s0 = P3(...a.sh);
+    let toteH = null;
+    if (m.bag === 'tote' && a === AR.reduce((p, q) => q.d > p.d ? q : p)) { // a canvas tote over the shoulder (the one we can see): a big square bag flat against the hip, two long handles up over the shoulder
+      const Lt = a.side * (sw + 1.1), f0 = up(hipY) * .5 + .4, top = hipY - 5.2 * sc, bot = hipY + 4.6 * sc, sway = Math.sin(m.ph * Math.PI * 2) * .5 * wk, hw = 3.4 * sc;
+      const edge = (p0, p1, n) => Array.from({ length: n }, (_, i) => p0.map((v, k) => v + (p1[k] - v) * i / n)); // straight sides with crisp corners: points along each edge, one close to every corner
+      const C4 = [[f0 - hw + sway, Lt, top], [f0 + hw + sway, Lt, top], [f0 + hw * 1.06 + sway * 1.6, Lt, bot], [f0 - hw * 1.06 + sway * 1.6, Lt, bot]];
+      const pts = []; for (let i = 0; i < 4; i++) { const p0 = C4[i], p1 = C4[(i + 1) % 4]; for (const q of [p0, ...edge(p0, p1, 6).slice(1), p1.map((v, k) => v + (p0[k] - v) * .04)]) pts.push(P3(...q)); }
+      shape(pts, m.coat === 'k' ? 'w' : 'k', .85, .02);
+      const shTop = [a.sh[0] - .2, a.sh[1] * .95, a.sh[2] - 1.4];
+      toteH = [-1.7, 1.7].map(f => [P3(f0 + f * sc + sway, Lt, top + .1), P3((f0 + f * sc + a.sh[0]) / 2, (Lt + a.sh[1]) / 2, (top + shTop[2]) / 2 - .6), P3(...shTop)]);
+    }
     { // The sleeve is the same coat, so it has no line where it meets the shoulder: its outline is rubbed out round the joint,
       // but only inside the coat. Where the arm stands proud of the body its edge stays, so it never looks cut off.
       // An arm behind the body needs none of this: the coat covers its joint.
@@ -314,11 +324,7 @@ function inkPerson(m) {
     }
     if (act === 'phone' && a.side > 0) shape([[hp[0] - .9, hp[1] - 3.2], [hp[0] + 1.2, hp[1] - 3.2], [hp[0] + 1.2, hp[1] + .5], [hp[0] - .9, hp[1] + .5]], 'k', .8, .05);
     if (!a.pocket) shape(ring(hp[0], hp[1], 1.35 * sc, 1.35 * sc, 7), 'w', .85, .05); // a hand in a pocket doesn't show
-    if (m.bag === 'tote' && a.side < 0 && !act) { // a tote hangs from the far hand
-      const b = P3(...a.hd), tl = P3(a.hd[0] - 2, a.hd[1], a.hd[2] + 2.4), tr = P3(a.hd[0] + 2, a.hd[1], a.hd[2] + 2.4), bl = P3(a.hd[0] - 2.2, a.hd[1], a.hd[2] + 8), br2 = P3(a.hd[0] + 2.2, a.hd[1], a.hd[2] + 8);
-      line([tl, [b[0], b[1] - .8], tr], .6);
-      shape([tl, tr, br2, bl], m.coat === 'k' ? 'w' : 'k', .85, .05);
-    }
+    if (toteH) { if (m.coat === 'k') { const c = INK_; INK_ = PAPER; toteH.forEach(h => line(h, 1.5, .02)); INK_ = c; } toteH.forEach(h => line(h, .7, .02)); } // the handles lie over the sleeve, with a paper edge on a dark coat
     if (a.side > 0) { m.hand = [m.x + hp[0], m.y - m.z + hp[1]]; m.hp = hp; }
     if (m.hatInHand && a.side > 0) hatShape(m.hat, m.hatFill, hp[0], hp[1] + .45 * Rh, Rh, Math.cos(m.psiH), Math.sin(m.psiH));
     if (m.balloon && a.side > 0) { // a balloon: tall, knotted, shiny, well clear of every head
@@ -457,7 +463,7 @@ function hullBox(f0, f1, l0, l1, y0, y1) { const b = []; for (const f of [f0, f1
 const DOGS = 1.5, SHK = 1.45; // dog scale; how long a shake-off takes, stopping first
 function makeDog(id, owner) {
   pen(id * 91 + 3);
-  return { id, kind: 'dog', owner, fill: pick(['w', 'w', 'k']), x: owner.x + 6, y: owner.y + 6, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
+  return { id, kind: 'dog', owner, fill: (pick(['w', 'w', 'k']), 'w'), x: owner.x + 6, y: owner.y + 6, vx: 0, vz: 0, psi: 0, tpsi: 0, ph: 0, wk: 0, walking: false,
     z: 0, jv: 0, say: null, top: -25, t: 0, off: [8, 7], sniff: 0, cool: 0, shove: 0, phase: R() * 3, state: 'lead', mode: null, cool2: 2, mt: 0, goal: null, sitFor: 0, sitA: 0, shk: 0, lieFor: 0, lieA: 0, lieT: 0, str: 13 };
 }
 // A paw on the ground stays on that spot of ground until it lifts: whatever the body does meanwhile (turns, speeds up,
@@ -627,7 +633,7 @@ function catStep(c, dt) {
       const r = Math.random();
       if (r < .3) { c.mode = 'sit'; c.mt = rnd(3, 6); }
       else if (r < .5) { c.mode = 'wash'; c.mt = rnd(2.2, 3.4); }
-      else if (r < .7 && o.still > 1 && !o.ghost) { c.mode = 'weave'; c.mt = rnd(3, 5); c.wt = 0; c.wa = Math.atan2((c.x - o.x) / 9, (c.y - o.y) / VY / 8); } // starts the circle from where it is
+      else if (r < .7 && o.still > 1 && !o.ghost) { c.mode = 'weave'; c.mt = rnd(3, 5); c.wt = 0; c.wa = Math.atan2((c.x - o.x) / 12, (c.y - o.y) / VY / 10); } // starts the circle from where it is
       else { c.mode = calm > 6 ? 'lie' : 'sit'; c.mt = rnd(5, 10); }
       c.side = Math.random() < .5 ? -1 : 1;
     }
@@ -636,7 +642,7 @@ function catStep(c, dt) {
   if (c.mode === 'lie') lie = 1;
   if (c.mode === 'weave') { // round and round its person's ankles: in front of them, then behind, never through them
     c.wt += dt; const a = (c.wa || 0) + c.wt * 1.5 * c.side;
-    tx = o.x + Math.sin(a) * 9; ty = o.y + Math.cos(a) * 8 * VY; sp = 34;
+    tx = o.x + Math.sin(a) * 12; ty = o.y + Math.cos(a) * 10 * VY; sp = 34; // wide enough to clear their feet
   }
   if (settled && c.mt <= 0) c.mode = 'follow';
 
@@ -1058,6 +1064,7 @@ function speak(x, y, text, away = 0, light = false) { // a tick straight up from
 }
 
 // ---------- the queue ----------
+let focusAt = null; // the person being dressed in the settings, by place in the line (0 = the front), or null
 let holds = {}, roam = null, N, members, lead, trail, auto, time = 0, idleAll = 0, calm = 0, lastTgt = null; // calm: seconds since the leader was last sent somewhere new
 const gd = (a, b) => Math.hypot(a[0] - b[0], (a[1] - b[1]) * .7); // spacing as the eye reads it, so a line coming towards you doesn't stack up
 
@@ -1118,50 +1125,81 @@ function build(at) { // at: {x, y, psi} to rebuild a line where it stands; other
   auto = at ? { on: !ptrPx, wait: 3, go: null } : { on: true, wait: 0, go: [Wu * rnd(.25, .4), Hu * .72] };
 }
 // ---------- wandering off ----------
-// Leave the cursor still long enough and the line comes apart. People go for a stroll: some on their own, some in twos,
-// side by side and chatting; some with their hands in their pockets. Now and then they stop, look about, and set off
-// somewhere else. Move the cursor again and everyone heads back to their place in the line.
-const SMALLTALK = [['NICE OUT', "ISN'T IT"], ['WHERE TO?', 'ANYWHERE'], ['LOOK AT THAT', 'HM'], ['FANCY A TEA?', 'GO ON'], ['I LIKE IT HERE', 'ME TOO'], ['WHICH WAY?', 'THIS WAY'], ['LOVELY', 'MM'], ['DID YOU SEE THAT?', 'NO, WHAT?']];
+// Leave the cursor still long enough and the line comes apart. People go for a stroll: some on their own, some in twos
+// or threes; some with their hands in their pockets. They walk side by side, never through each other, and when they
+// stop they stand together a little while, turned to one another, as if chatting. A loner sometimes wanders over to
+// join a group. Move the cursor again and everyone heads back to their place in the line.
+const ROOM = 21, DEEP = 32; // personal space on screen: this far apart side to side, unless this far apart front to back
 function startRoam() {
   roam = { groups: [] };
-  for (let i = 0; i < N;) { // walk down the line pairing up neighbours, or not
-    const two = i + 1 < N && Math.random() < .5, who = members.slice(i, i + (two ? 2 : 1));
-    roam.groups.push({ who, goal: null, wait: rnd(.3, 2) + i * .3, pace: pickM([.45, .55, .65]), talk: rnd(2, 5), side: Math.random() < .5 ? 1 : -1 });
-    i += who.length;
+  for (let i = 0; i < N;) { // walk down the line pairing up neighbours, now and then three together, or not
+    const r = Math.random(), k = i + 2 < N && r < .15 ? 3 : i + 1 < N && r < .6 ? 2 : 1, who = members.slice(i, i + k);
+    roam.groups.push({ who, goal: null, wait: rnd(.3, 2) + i * .3, pace: pickM([.45, .55, .65]), side: Math.random() < .5 ? 1 : -1 });
+    i += k;
   }
   for (const m of members) { m.pockets = Math.random() < .4; m.hold = -1; if (m.act && m.act.kind !== 'blow') m.act = null; }
 }
 function endRoam() { roam = null; calm = 0; for (const m of members) { m.pockets = false; m.hold = -1; } }
+const seenP = () => members.filter(m => !m.ghost);
+// Somewhere to go: a spot with room around it, away from the other groups. Sometimes (on your own) over to join a group
+// that's stood chatting, at its open end.
+function roamGoal(g) {
+  const a = g.who[0], others = roam.groups.filter(o => o !== g && !o.who[0].ghost);
+  if (g.who.length === 1 && !a.ghost && Math.random() < .35) {
+    const host = others.find(o => !o.goal && o.who.length < 3 && !o.joining);
+    if (host) { const xs = host.who.map(m => m.x), y = host.who[0].y, sd = Math.random() < .5 ? -1 : 1; host.joining = g; g.join = host; return [clamp((sd < 0 ? Math.min(...xs) : Math.max(...xs)) + sd * ROOM * 1.1, 20, Wu - 20), clamp(y, Math.max(TOP, Hu * .3), Hu - 12)]; }
+  }
+  let best = null, bestD = -1;
+  for (let k = 0; k < 8; k++) { // try a few, keep the one with the most room
+    const c = [clamp(a.x + rnd(-180, 180), 24, Wu - 24), clamp(a.y + rnd(-70, 70), Math.max(TOP, Hu * .3), Hu - 12)];
+    let dmin = 1e9; for (const o of others) for (const m of o.who) { const t = o.goal || [m.x, m.y]; dmin = Math.min(dmin, Math.abs(t[0] - c[0]) + Math.abs(t[1] - c[1]) * 1.5); }
+    if (dmin > bestD) { bestD = dmin; best = c; }
+  }
+  return best;
+}
 function roamStep(dt) {
-  const B = colliders(), face = (m, o) => { m.tpsi = Math.atan2((o.y - m.y) / VY, o.x - m.x); };
+  const B = colliders(), face = (m, x, y) => { m.tpsi = Math.atan2((y - m.y) / VY, x - m.x); };
   for (const g of roam.groups) {
-    const [a, b] = g.who;
+    const [a] = g.who;
     let vx = 0, vz = 0;
-    if (!g.goal) { // stood about: a pair turns to each other
+    if (!g.goal) { // stood about
       g.wait -= dt;
-      if (b && !a.walking && !b.walking) { face(a, b); face(b, a); }
-      if (g.wait <= 0) g.goal = [clamp(a.x + rnd(-170, 170), 20, Wu - 20), clamp(a.y + rnd(-70, 70), Math.max(TOP, Hu * .3), Hu - 12)];
+      if (g.join && g.join.goal) g.join = null;
+      if (g.wait <= 0 && !g.joining) { if (g.join) { g.join.joining = null; g.join = null; } g.goal = roamGoal(g); }
     } else { // off somewhere, unhurried
       const dx = g.goal[0] - a.x, dz = (g.goal[1] - a.y) / VY, d = Math.hypot(dx, dz);
-      if (d < 2) { g.goal = null; g.wait = b ? rnd(3, 7) : rnd(1.5, 5); }
+      if (d < 2) { g.goal = null; g.wait = g.join ? rnd(7, 12) : g.who.length > 1 ? rnd(5, 10) : rnd(1.5, 5); if (g.join) g.join.wait = Math.max(g.join.wait, g.wait); }
       else { const sp = SPEED * g.pace * Math.min(1, d / 12); vx = dx / d * sp; vz = dz / d * sp; [vx, vz] = avoid(a, vx, vz, B); }
     }
     move(a, vx, vz, dt);
-    if (b) { // the other keeps alongside, a step to one side
-      const ps = a.walking ? a.tpsi : a.psi, tx = a.x - Math.sin(ps) * 7 * g.side, ty = a.y + Math.cos(ps) * 7 * g.side * VY;
+    // the others keep alongside: side by side across the screen, a good step apart, so nobody walks through anybody
+    g.who.slice(1).forEach((b, k) => {
+      const off = (k === 0 ? g.side : -g.side) * ROOM, tx = a.x + off, ty = a.y;
       const dx = tx - b.x, dz = (ty - b.y) / VY, d = Math.hypot(dx, dz);
       let wx = 0, wz = 0;
-      if (d > .8 && (a.walking || d > 4)) { const sp = Math.min(SPEED * 1.2, d * 2.6); wx = dx / d * sp; wz = dz / d * sp; [wx, wz] = avoid(b, wx, wz, B); }
+      if (d > .8 && (a.walking || d > 3)) { const sp = Math.min(SPEED * 1.2, d * 2.6); wx = dx / d * sp; wz = dz / d * sp; [wx, wz] = avoid(b, wx, wz, B); }
       move(b, wx, wz, dt);
-      if (O.chatter > 0) {
-        g.talk -= dt * O.chatter;
-        if (g.talk <= 0) {
-          g.talk = rnd(6, 10);
-          if (!talking()) { const [q, r] = pickM(SMALLTALK), [x, y] = Math.random() < .5 ? [a, b] : [b, a]; x.say = { text: q, t: 1.6 }; later(1.7, () => { if (roam && x.say && !y.say) y.say = { text: r, t: 1.3, must: true }; }); }
-        }
-      }
+    });
+    // stood together: everyone turns in to the middle of the group, the way people do when they're talking
+    const near = g.join && !g.goal ? g.who.concat(g.join.who) : g.joining && !g.joining.goal ? g.who.concat(g.joining.who) : g.who;
+    if (!g.goal && near.length > 1 && near.every(m => !m.walking)) {
+      const cx = near.reduce((s, m) => s + m.x, 0) / near.length, cy = near.reduce((s, m) => s + m.y, 0) / near.length;
+      for (const m of g.who) if (!m.act) face(m, cx, cy + 6);
     }
     for (const m of g.who) { m.x = clamp(m.x, 10, Wu - 10); m.y = clamp(m.y, TOP, Hu - 8); }
+  }
+  spaceOut(dt);
+}
+// Nobody stands in anyone else's drawing: if two people are closer than ROOM side to side and DEEP front to back, they
+// ease apart sideways (front to back a little too), so on screen there's always a clear gap between them.
+function spaceOut(dt) {
+  const P = seenP();
+  for (let it = 0; it < 2; it++) for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const a = P[i], b = P[j], dx = b.x - a.x, dy = b.y - a.y, ox = ROOM - Math.abs(dx), oy = DEEP - Math.abs(dy);
+    if (ox <= 0 || oy <= 0) continue;
+    const sx = Math.sign(dx) || (i % 2 ? 1 : -1), k = Math.min(ox, 70 * dt) * .5;
+    a.x -= sx * k; b.x += sx * k;
+    if (oy < 8) { const sy = Math.sign(dy) || 1, ky = Math.min(oy, 20 * dt) * .25; a.y -= sy * ky; b.y += sy * ky; }
   }
 }
 // ---------- bodies ----------
@@ -1187,7 +1225,7 @@ function avoid(m, vx, vz, B) {
   let sx = 0, sy = 0;
   for (const b of B) {
     if (b.own === m || b.e === m) continue;
-    const j = members.indexOf(b.own); if (i >= 0 && Math.abs(j - i) === 1) continue; // the ones either side of you in the line don't count
+    const j = members.indexOf(b.own); if (!roam && i >= 0 && Math.abs(j - i) === 1) continue; // the ones either side of you in the line don't count (out for a stroll, everyone does)
     const rx = b.e.x + b.ox - m.x, ry = (b.e.y + b.oy - m.y) * RY, along = rx * dx + ry * dy, lat = -rx * dy + ry * dx;
     if (along <= 0 || along > 30) continue;
     const need = 4.4 + b.r + 3;
@@ -1202,6 +1240,8 @@ function collide(dt) {
   for (let it = 0; it < 3; it++) for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
     const a = B[i], b = B[j]; if (a.e === b.e) continue;
     if (a.own === b.own && (a.e.kind === 'dog' || b.e.kind === 'dog') && (a.e.kind === 'person' || b.e.kind === 'person')) continue; // a dog on its lead may brush its owner; nothing else walks through anyone
+    const weaving = (x, y) => x.e.kind === 'cat' && x.e.mode === 'weave' && y.e === x.e.owner;
+    if (weaving(a, b) || weaving(b, a)) continue; // a cat circling its person's ankles brushes past them; shoving it off every frame made it judder and slide
     const dx = b.e.x + b.ox - a.e.x - a.ox, dy = (b.e.y + b.oy - a.e.y - a.oy) * RY, d = Math.hypot(dx, dy), o = a.r + b.r - d;
     if (o <= 0) continue;
     // w is how readily each gives way. Person against person, as set. A cat or a dog against a person: the animal does nearly
@@ -1543,8 +1583,15 @@ function draw() {
   drawGust(false);
   drawSteps();
   birds.forEach(birdShadow);
-  all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e));
-  for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) leash(m); // nobody to hold a lead: the dog just trots along
+  // While one person is being dressed in the settings (see focus), everyone else steps back: drawn faint, their animals too
+  const fm = focusAt != null && members[focusAt] && !members[focusAt].ghost ? members[focusAt] : null;
+  const faint = e => fm && (e.kind === 'person' ? e !== fm : e.kind === 'dog' || e.kind === 'cat' ? e.owner !== fm : e.kind_ === 'hat' ? e.m !== fm : false);
+  all().concat(birds.filter(b => !b.z || b.state === 'ground' || b.state === 'wait' || b.state === 'crouch'), hats).sort((a, b) => a.y - b.y).forEach(e => {
+    const f = faint(e); if (f) { ctx.save(); ctx.globalAlpha = .22; }
+    e.kind === 'dog' ? drawDog(e) : e.kind === 'cat' ? drawCat(e) : e.kind === 'bird' ? drawBird(e) : e.kind_ === 'hat' ? drawHat(e) : drawPerson(e);
+    if (f) ctx.restore();
+  });
+  for (const m of members) if (m.dog && m.dog.state === 'lead' && !m.ghost) { if (fm && m !== fm) { ctx.save(); ctx.globalAlpha = .22; leash(m); ctx.restore(); } else leash(m); } // nobody to hold a lead: the dog just trots along
   birds.filter(b => b.z && b.state !== 'ground' && b.state !== 'wait' && b.state !== 'crouch').forEach(drawBird);
   loose.forEach(drawLoose);
   drawGust(true);
@@ -1860,7 +1907,8 @@ function stage(c, spec) {
   [ctx, gust, INK_] = keep; time = T;
 }
 
-const api = { pause, gather, start, set, stop, portrait, stage, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
+const focus = i => { focusAt = i == null ? null : +i; }; // dim everyone but this person (null: nobody dimmed)
+const api = { pause, gather, start, set, stop, portrait, stage, focus, holders: () => Object.assign({}, holds), // who has the dog, the cat and the balloon
   spec: specOf, walks: Object.keys(WALKS), cast: CAST, defaults: Object.assign({}, DEFAULTS), get options() { return Object.assign({}, O); } };
 window.CursorAndCo = api;
 api.source = '(' + cursorAndCo + ')();\n';
